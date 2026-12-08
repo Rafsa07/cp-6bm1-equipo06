@@ -1,0 +1,395 @@
+\documentclass[10.5pt,letterpaper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[margin=2.05cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage{caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+
+\definecolor{ipnguinda}{HTML}{6C1D45}
+\definecolor{escomazul}{HTML}{005A8D}
+\definecolor{codegray}{HTML}{555555}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=escomazul,
+    urlcolor=escomazul,
+    citecolor=ipnguinda
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\textcolor{codegray}{Cómputo Paralelo · 6BM1 · Semestre 27/1}}
+\rhead{\small\textcolor{codegray}{Proyecto Integrador — Reporte Final (V1, V2 y V3)}}
+\cfoot{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\setlength{\parskip}{3pt}
+
+\begin{document}
+
+% ==================== PORTADA ====================
+\begin{titlepage}
+    \centering
+    \vspace*{0.5cm}
+    {\Large\bfseries\textcolor{ipnguinda}{INSTITUTO POLITÉCNICO NACIONAL}}\\[0.2cm]
+    {\large\bfseries\textcolor{escomazul}{ESCUELA SUPERIOR DE CÓMPUTO (ESCOM)}}\\[0.35cm]
+    \rule{\textwidth}{1.5pt}\\[0.08cm]
+    \textcolor{ipnguinda}{\rule{\textwidth}{2.5pt}}\\[1.1cm]
+
+    {\large Ingeniería en Inteligencia Artificial}\\
+    {\normalsize Academia: Sistemas Distribuidos}\\[0.7cm]
+
+    {\large\bfseries Unidad de Aprendizaje: Cómputo Paralelo}\\
+    {\normalsize Grupo: 6BM1 \quad $\cdot$ \quad Plan 2020 \quad $\cdot$ \quad Semestre 27/1}\\[1.1cm]
+
+    \begin{minipage}{0.94\textwidth}
+        \centering
+        {\Large\bfseries\textcolor{escomazul}{PROYECTO INTEGRADOR — REPORTE FINAL}}\\[0.35cm]
+        {\large\bfseries Tema 2: Entrenamiento de una Red Neuronal Simple (MLP) con Paralelismo de Datos}\\[0.25cm]
+        {\normalsize Estudio comparativo de tres paradigmas: V1 Secuencial (CPU 1 hilo), V2 Memoria Compartida (\texttt{torch.multiprocessing}) y V3 Distribuido / GPU (PyTorch DDP y CUDA)}
+    \end{minipage}\\[1.3cm]
+
+    {\normalsize\bfseries Integrantes del Equipo 06:}\\[0.35cm]
+    \begin{tabular}{ll}
+        Arguello Ruelas Israel & 2024630921 \\
+        Guerra Salinas Edgar Rafael & 2025630505 \\
+        Sánchez Rolón Pedro & 2024630719 \\
+    \end{tabular}\\[1.3cm]
+
+    {\normalsize\bfseries Profesor:} Rodrigo Ojeda Santillán\\[0.35cm]
+    {\normalsize\bfseries Repositorio Git:} \texttt{cp-6bm1-equipo06} (carpeta \texttt{Proyecto/})\\[0.35cm]
+    {\normalsize\bfseries Fecha de entrega:} 7 de diciembre de 2026
+    \vfill
+\end{titlepage}
+
+% ==================== SECCIÓN 1 ====================
+\section{Introducción y Definición del Problema}
+
+El entrenamiento de redes neuronales mediante descenso de gradiente estocástico por mini-lotes (\emph{Mini-Batch SGD}) es una carga de trabajo intensiva en álgebra lineal densa (\emph{GEMM}) que se ejecuta de manera iterativa sobre decenas de miles de muestras durante múltiples épocas. Este proyecto integrador (Tema~2 de la convocatoria) diseña, implementa, verifica y evalúa experimentalmente el patrón de \textbf{Paralelismo de Datos} (\emph{Data Parallelism}) aplicado al entrenamiento de un Perceptrón Multicapa (MLP) para clasificación supervisada sobre \textbf{Fashion-MNIST} ($N = 60{,}000$ imágenes de entrenamiento y $10{,}000$ de prueba, $28 \times 28$ píxeles en escala de grises normalizados en $[-1, 1]$, 10 clases).
+
+Se desarrollaron e integraron tres versiones completas con equivalencia matemática garantizada:
+\begin{itemize}
+    \item \textbf{V1 — Secuencial (CPU monohilo):} línea base exacta y perfilada con paralelismo implícito de BLAS/OpenMP deshabilitado (\texttt{1 hilo}), instrumentada por fases y operadores (\texttt{cProfile} y \texttt{torch.profiler}).
+    \item \textbf{V2 — Memoria compartida (CPU \texttt{torch.multiprocessing}):} paralelismo de datos síncrono BSP con dataset sin copias en \texttt{share\_memory\_()} y reducción paralela \emph{Reduce-Scatter} con doble barrera.
+    \item \textbf{V3 — Distribuida y Aceleración GPU (PyTorch DDP + CUDA):} implementación dual que evalúa tanto el marco distribuido estándar \texttt{DistributedDataParallel} (backend \texttt{gloo} en CPU / \texttt{nccl} en multi-GPU Kaggle) como entrenamiento acelerado en GPU NVIDIA CUDA (RTX~3050 local y notebook listo para Colab Tesla~T4).
+\end{itemize}
+
+Para analizar la sensibilidad al tamaño del problema y la granularidad computacional, el MLP (capas \texttt{Linear} + ReLU + \texttt{CrossEntropyLoss} con SGD $\eta = 0.01$) se evaluó en tres escalas (Tabla~\ref{tab:archs}).
+
+\begin{table}[H]
+\centering
+\caption{Arquitecturas MLP evaluadas y costo analítico de operaciones de punto flotante (\texttt{float32}, $N=60{,}000$).}
+\label{tab:archs}
+\footnotesize
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+\textbf{Variante} & \textbf{Topología} & \textbf{Parámetros} & \textbf{Tamaño [MB]} & \textbf{MFLOPs / muestra} & \textbf{GFLOPs / época} \\
+\midrule
+\texttt{small} (base) & $784 \to 256 \to 128 \to 10$ & 235,146 & 0.94 & 1.008 & 60.45 \\
+\texttt{medium} & $784 \to 512 \to 256 \to 10$ & 535,818 & 2.14 & 2.408 & 144.49 \\
+\texttt{large} & $784 \to 1024 \to 512 \to 256 \to 10$ & 1,462,538 & 5.85 & 7.161 & 429.63 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ==================== SECCIÓN 2 ====================
+\section{Diseño Paralelo mediante el Método de Foster (PCAM)}
+
+El diseño de la paralelización siguió rigurosamente las cuatro etapas del método de Foster:
+\begin{enumerate}
+    \item \textbf{Particionamiento (\emph{Partitioning}):} se optó por \textbf{descomposición de dominio por muestras} (paralelismo de datos) frente a descomposición funcional por capas. Aprovechando la linealidad del gradiente sobre un mini-lote global $\mathcal{B}_t$ de tamaño $B$, dividido en $P$ sub-lotes disjuntos $\mathcal{B}_{t,0}, \dots, \mathcal{B}_{t,P-1}$:
+    \begin{equation}
+        \nabla_{\theta} \mathcal{L}(\mathcal{B}_t; \theta^{(t)}) = \frac{1}{B} \sum_{i \in \mathcal{B}_t} \nabla_{\theta} \ell(x_i, y_i; \theta^{(t)}) = \sum_{r=0}^{P-1} \left( \frac{1}{B} \sum_{i \in \mathcal{B}_{t,r}} \nabla_{\theta} \ell(x_i, y_i; \theta^{(t)}) \right).
+        \label{eq:grad_sum}
+    \end{equation}
+    Cada réplica evalúa \emph{forward} y \emph{backward} sin dependencias entre procesos; en GPU (V3-CUDA), el paralelismo se extiende además a nivel SIMT dentro de cada producto matricial GEMM de las $B$ muestras.
+    \item \textbf{Comunicación (\emph{Communication}):} tras el \emph{backward} local, las réplicas ejecutan un patrón colectivo global \textbf{\emph{All-Reduce} síncrono (BSP)} sobre el vector de gradientes de volumen $V = 4 \cdot N_{\text{params}}$ bytes por proceso ($0.94$ a $5.85$~MB). En V2 se implementa directamente en memoria compartida sin bloqueos; en V3-DDP se delega a primitivas colectivas de \texttt{torch.distributed} (\texttt{gloo}/\texttt{nccl}) con solapamiento por cubetas (\emph{gradient buckets}).
+    \item \textbf{Aglomeración (\emph{Agglomeration}):} (i)~agrupamiento de muestras en sub-lotes $b_r = B/P$ para elevar la intensidad aritmética de GEMM y reducir la frecuencia de barreras ($B=512 \implies 118$ sincronizaciones/época); (ii)~empaquetado de todos los tensores de gradiente en un búfer contiguo 1D (\emph{Gradient Bucketing}); y (iii)~precarga normalizada del dataset en RAM compartida ($\approx 188$~MB), motivada por el perfilado de H1.
+    \item \textbf{Mapeo (\emph{Mapping}):} en CPU (V2 y V3-DDP \texttt{gloo}) se asigna exactamente 1 proceso trabajador por núcleo fijando \texttt{torch.set\_num\_threads(1)} para evitar sobre-suscripción de hilos. En V3-GPU, el planificador CUDA distribuye miles de hilos ligeros sobre los 16 multiprocesadores de flujo (SMs, 2,048 núcleos CUDA) de la RTX~3050, o 1 proceso DDP por acelerador en configuraciones multi-GPU (Kaggle 2$\times$T4).
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\resizebox{0.96\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.6cm and 0.8cm,
+    box/.style={rectangle, draw=escomazul, fill=escomazul!8, rounded corners=3pt, minimum height=0.78cm, align=center, font=\footnotesize\bfseries, inner sep=4pt},
+    proc/.style={rectangle, draw=ipnguinda, fill=ipnguinda!8, rounded corners=3pt, minimum height=0.75cm, minimum width=2.2cm, align=center, font=\scriptsize, inner sep=4pt},
+    sync/.style={rectangle, draw=black!70, fill=orange!15, rounded corners=3pt, minimum height=0.7cm, minimum width=10.8cm, align=center, font=\footnotesize\bfseries},
+    arr/.style={-{Stealth[length=2.1mm]}, thick, color=black!75}
+]
+    \node[box, minimum width=10.8cm] (data) {Fashion-MNIST Normalizado en Memoria Compartida / VRAM ($N=60{,}000$, Permutación Determinista) $\longrightarrow$ Mini-lote Global $\mathcal{B}_t$};
+    \node[proc, below=0.6cm of data, xshift=-3.95cm] (w0) {\textbf{Worker 0}\\Sub-lote $\mathcal{B}_{t,0}$\\Fwd + Bwd $\to g_0$};
+    \node[proc, right=0.55cm of w0] (w1) {\textbf{Worker 1}\\Sub-lote $\mathcal{B}_{t,1}$\\Fwd + Bwd $\to g_1$};
+    \node[proc, right=0.55cm of w1] (wdots) {$\cdots$\\Paralelismo\\de Datos};
+    \node[proc, right=0.55cm of wdots] (wp) {\textbf{Worker $P{-}1$}\\Sub-lote $\mathcal{B}_{t,P-1}$\\Fwd + Bwd $\to g_{P-1}$};
+    \node[sync, below=0.62cm of w0.south east, xshift=2.65cm] (allreduce) {All-Reduce Síncrono (V2: Reduce-Scatter 2 Barreras en RAM \quad|\quad V3-DDP: Colectivo Gloo/NCCL \quad|\quad V3-GPU: Reducción SIMT en VRAM)};
+    \node[box, below=0.58cm of allreduce, minimum width=10.8cm, draw=green!50!black, fill=green!8] (sgd) {Actualización Síncrona SGD: $\theta^{(t+1)} = \theta^{(t)} - \eta \, g_{\text{global}}$ (Trayectoria numéricamente equivalente a V1)};
+
+    \draw[arr] (data.south -| w0) -- (w0.north);
+    \draw[arr] (data.south -| w1) -- (w1.north);
+    \draw[arr] (data.south -| wp) -- (wp.north);
+    \draw[arr] (w0.south) -- (allreduce.north -| w0);
+    \draw[arr] (w1.south) -- (allreduce.north -| w1);
+    \draw[arr] (wp.south) -- (allreduce.north -| wp);
+    \draw[arr] (allreduce.south) -- (sgd.north);
+\end{tikzpicture}%
+}
+\caption{Diseño arquitectónico PCAM (Método de Foster) unificado para las versiones V2 (memoria compartida) y V3 (DDP / GPU).}
+\label{fig:foster}
+\end{figure}
+
+% ==================== SECCIÓN 3 ====================
+\section{Implementaciones V1, V2 y V3}
+
+Toda la base de código reside en \texttt{Proyecto/src/} compartiendo el módulo común \texttt{common.py} (arquitectura MLP, semillas fijas \texttt{seed=42}, permutación determinista por época y cálculo de FLOPs):
+\begin{itemize}
+    \item \textbf{V1 (\texttt{v1\_sequential.py}):} fija \texttt{OMP/MKL/OPENBLAS\_NUM\_THREADS=1} y \texttt{torch.set\_num\_threads(1)}. Audita $\text{CPU}/\text{Wall} = \Delta t_{\text{process\_time}}/\Delta t_{\text{perf\_counter}} \in [0.989, 0.995]$ para probar ausencia de paralelismo oculto. Soporta modo \texttt{dataloader} (PIL bajo demanda) y \texttt{preloaded} (tensores contiguos en RAM), además de perfilado con \texttt{cProfile} y \texttt{torch.profiler}.
+    \item \textbf{V2 (\texttt{v2\_multiprocessing.py}):} utiliza \texttt{torch.multiprocessing.get\_context("spawn")} con \texttt{x\_train}, \texttt{y\_train} y \texttt{perms} en memoria compartida (\texttt{share\_memory\_()}). Cada proceso $r$ calcula \texttt{CrossEntropyLoss(reduction="sum") / global\_b} (garantizando equivalencia exacta incluso en lotes parciales), escribe su gradiente plano en su fila exclusiva \texttt{shared\_grads[r]}, sincroniza en \textbf{Barrera~1}, suma en paralelo su bloque $N_{\text{params}}/P$ hacia \texttt{shared\_reduced}, sincroniza en \textbf{Barrera~2} y aplica \texttt{optimizer.step()}. Reutiliza el pool de procesos para las $R=5$ repeticiones.
+    \item \textbf{V3 (\texttt{v3\_ddp.py}):} implementa dos rutas complementarias:
+    \begin{enumerate}
+        \item \emph{V3-DDP (\texttt{DistributedDataParallel}):} inicializa un grupo de procesos mediante \texttt{dist.init\_process\_group} (backend \texttt{gloo} en CPU/Windows o \texttt{nccl} en Kaggle 2$\times$T4), envuelve el modelo con \texttt{DDP(model)} y escala la pérdida local por $W / B_{\text{global}}$ para que el promedio automático del \emph{All-Reduce} de DDP coincida exactamente con la Ec.~\eqref{eq:grad_sum}.
+        \item \emph{V3-GPU (CUDA):} transfiere el conjunto normalizado una sola vez a VRAM (midiendo H2D por separado), acumula la pérdida en GPU para evitar sincronizaciones implícitas D2H por iteración y aplica barreras explícitas \texttt{torch.cuda.synchronize()} antes y después de leer \texttt{time.perf\_counter()}. Además, incluye scripts (\texttt{colab\_run\_v3\_ddp.py}) y notebook (\texttt{colab\_h1\_h2\_v3\_gpu.ipynb}) listos para Google Colab (T4) y Kaggle (2$\times$T4).
+    \end{enumerate}
+\end{itemize}
+
+% ==================== SECCIÓN 4 ====================
+\section{Metodología Experimental y Hardware}
+
+Todas las mediciones finales de V1, V2, V3-DDP y V3-GPU se ejecutaron sobre la \textbf{misma máquina física} para garantizar comparabilidad directa sin sesgos entre plataformas, aplicando el protocolo de reproducibilidad del curso: reloj monotónico \texttt{time.perf\_counter()}, 1 corrida de calentamiento ($r=0$) descartada, $R = 5$ repeticiones válidas por punto (5 épocas cada una) reportando media ($\mu$), desviación estándar ($\sigma$) y CV\%, carga inicial y evaluación en prueba excluidas del cronómetro, y control de energía del SO (\texttt{SetThreadExecutionState}) para impedir reducción de frecuencias por suspensión de pantalla.
+
+\begin{table}[H]
+\centering
+\caption{Ficha técnica del hardware y software empleados en las pruebas integrales V1--V3 (y entorno nube).}
+\label{tab:hw}
+\footnotesize
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Componente} & \textbf{Estación Local Principal (V1, V2, V3-DDP, V3-GPU)} & \textbf{Entorno Nube (Colab / Kaggle)} \\
+\midrule
+Procesador (CPU) & Intel Core i7-12700H (14 núcleos: 6P + 8E / 20 hilos) & Intel Xeon @ 2.20 GHz (2--4 vCPUs) \\
+Frecuencia / Caché & 2.30--4.70 GHz / L1d 48 KB, L2 1.25 MB, L3 24 MB & 35.8 MB L3 compartida \\
+Memoria RAM & 16 GB DDR4/DDR5 Dual-Channel ($\sim 55$~GB/s) & 12.7--29 GB RAM \\
+Acelerador GPU & \textbf{NVIDIA GeForce RTX 3050 Laptop} (4 GB GDDR6, & NVIDIA Tesla T4 (15.36 GB GDDR6, \\
+ & 2,048 núcleos CUDA, 192 GB/s, PCIe 4.0, Driver 616.64) & 1$\times$ Colab / 2$\times$ Kaggle NCCL) \\
+Software & Windows 10, Python 3.11.9, PyTorch 2.14.1+cu126 & Ubuntu 22.04, PyTorch + CUDA 12/13 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ==================== SECCIÓN 5 ====================
+\section{Resultados Experimentales}
+
+\subsection{Verificación de corrección (equivalencia numérica V1 vs. V2 vs. V3)}
+
+El script \texttt{Proyecto/scripts/verify\_equivalence.py} (y el bloque~1 de \texttt{run\_v3\_benchmark.py}) validó las tres versiones con idéntica semilla y orden de lotes (\texttt{small}, $B=256$, 3 épocas). La Tabla~\ref{tab:verif_all} demuestra equivalencia exacta dentro de la precisión de aritmética \texttt{float32} IEEE-754 (no asociativa al cambiar el orden de sumas parciales): $|\Delta\text{Loss}| \le 4.99 \times 10^{-5}$ y $|\Delta\text{Acc}| \le 0.01\%$ (máximo 1 imagen distinta entre $10{,}000$).
+
+\begin{table}[H]
+\centering
+\caption{Verificación de corrección de las tres versiones frente a V1 (\texttt{small}, $B=256$, 3 épocas, \texttt{seed=42}).}
+\label{tab:verif_all}
+\footnotesize
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Versión} & \textbf{Train Loss} & $|\Delta\text{Loss}|$ & \textbf{Test Loss} & \textbf{Test Acc (\%)} & $|\Delta\text{Acc}|$ & \textbf{Checksum pesos} \\
+\midrule
+V1 Secuencial ($P=1$) & 0.702462 & $0.00$ & 0.676232 & 75.25 & 0.00\% & $-136.2618$ \\
+V2 Multiprocessing ($P=4$) & 0.702412 & $4.99 \times 10^{-5}$ & 0.676136 & 75.25 & 0.00\% & $-136.1557$ \\
+V3-DDP \texttt{gloo} ($W=4$) & 0.702412 & $4.99 \times 10^{-5}$ & 0.676136 & 75.25 & 0.00\% & $-136.1587$ \\
+V3-GPU CUDA (RTX 3050) & 0.702430 & $3.27 \times 10^{-5}$ & 0.676147 & 75.24 & 0.01\% & $-136.1887$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Perfilado de la línea base V1 (H1): eliminación del cuello de botella de datos}
+
+El perfilado de V1 ($B=256$, 5 épocas, $R=5$, Figura~\ref{fig:h1_prof}) demostró que la implementación ingenua con \texttt{DataLoader} y transformaciones PIL consumía \textbf{85.05\%} del tiempo total en lectura/conversión de muestras en Python ($24.62 \pm 0.10$~s; apenas $12.27$~GFLOP/s; \texttt{DataLoaderIter.\_next\_data} $= 94.09\%$ del CPU total en \texttt{torch.profiler}). Precargar los tensores normalizados contiguos en RAM (\texttt{preloaded}) aceleró la propia versión secuencial en \textbf{$6.88\times$} ($3.58 \pm 0.01$~s, $84.50$~GFLOP/s) y elevó la fracción de cómputo matricial (\emph{Forward} + \emph{Backward}) hasta \textbf{94.61\%} en \texttt{large} ($21.50 \pm 0.13$~s, $99.91$~GFLOP/s, con \texttt{aten::mm} = $49.4\%$ y \texttt{aten::addmm} = $34.9\%$ del \emph{Self CPU}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.94\textwidth]{../results/h1/fig_h1_profiling.png}
+    \caption{Perfilado de V1 secuencial (1 hilo CPU, $R=5$): desglose por fases (izquierda) y tiempo total de 5 épocas (derecha).}
+    \label{fig:h1_prof}
+\end{figure}
+
+\subsection{Comparativa maestra V1 vs. V2 vs. V3-DDP vs. V3-GPU}
+
+La Tabla~\ref{tab:master} y la Figura~\ref{fig:master} comparan las tres versiones sobre las tres arquitecturas con el mismo mini-lote global ($B=512$, 5 épocas, $R=5$). En cada versión multicore se reporta su configuración óptima de procesos.
+
+\begin{table}[H]
+\centering
+\caption{Tabla maestra comparativa V1, V2 y V3 ($N=60{,}000$, $B=512$, 5 épocas, $R=5$ repeticiones).}
+\label{tab:master}
+\footnotesize
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+\textbf{Arq.} & \textbf{Versión (configuración óptima)} & \textbf{Tiempo [s] ($\mu \pm \sigma$)} & \textbf{Speedup vs. V1} & \textbf{GFLOP/s} & \textbf{Muestras / s} \\
+\midrule
+\multirow{4}{*}{\texttt{small}}
+ & V1 Secuencial (1 hilo CPU) & $3.480 \pm 0.031$ & $1.00\times$ & 86.9 & 86,220 \\
+ & V2 Multiprocessing ($P=4$ CPU) & $1.739 \pm 0.046$ & $2.00\times$ & 173.9 & 172,623 \\
+ & V3-DDP \texttt{gloo} ($W=4$ CPU) & $5.751 \pm 0.063$ & $0.61\times$ & 52.6 & 52,168 \\
+ & \textbf{V3-GPU CUDA (RTX 3050)} & $\mathbf{0.483 \pm 0.013}$ & $\mathbf{7.21\times}$ & \textbf{626.3} & \textbf{621,681} \\
+\midrule
+\multirow{4}{*}{\texttt{medium}}
+ & V1 Secuencial (1 hilo CPU) & $7.499 \pm 0.059$ & $1.00\times$ & 96.3 & 40,005 \\
+ & V2 Multiprocessing ($P=4$ CPU) & $3.758 \pm 0.124$ & $2.00\times$ & 192.4 & 79,902 \\
+ & V3-DDP \texttt{gloo} ($W=6$ CPU) & $5.598 \pm 0.319$ & $1.34\times$ & 129.4 & 53,721 \\
+ & \textbf{V3-GPU CUDA (RTX 3050)} & $\mathbf{0.514 \pm 0.028}$ & $\mathbf{14.58\times}$ & \textbf{1,407.4} & \textbf{584,405} \\
+\midrule
+\multirow{4}{*}{\texttt{large}}
+ & V1 Secuencial (1 hilo CPU) & $20.878 \pm 0.117$ & $1.00\times$ & 102.9 & 14,370 \\
+ & V2 Multiprocessing ($P=4$ CPU) & $11.046 \pm 0.136$ & $1.89\times$ & 194.5 & 27,162 \\
+ & V3-DDP \texttt{gloo} ($W=4$ CPU) & $17.511 \pm 0.538$ & $1.19\times$ & 122.8 & 17,145 \\
+ & \textbf{V3-GPU CUDA (RTX 3050)} & $\mathbf{0.854 \pm 0.002}$ & $\mathbf{24.44\times}$ & \textbf{2,514.5} & \textbf{351,163} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.96\textwidth]{../results/final/fig_final_v1_v2_v3_comparison.png}
+    \caption{Comparativa integral V1 vs. V2 vs. V3-DDP vs. V3-GPU ($B=512$, $R=5$): tiempo de entrenamiento en escala logarítmica (izquierda) y speedup frente a V1 (derecha).}
+    \label{fig:master}
+\end{figure}
+
+\subsection{Escalamiento de V3-GPU con el tamaño del mini-lote $B$ y sincronización CUDA}
+
+En GPUs modernas, lotes pequeños subutilizan los multiprocesadores de flujo (SMs) por sobrecosto de lanzamiento de kernels (\emph{kernel launch latency}). La Tabla~\ref{tab:gpu_batch} y la Figura~\ref{fig:gpu_batch} muestran el efecto de incrementar $B \in \{256, 512, 1024, 2048\}$ en la RTX~3050 frente a V1 CPU evaluado exactamente en los mismos tamaños de lote.
+
+\begin{table}[H]
+\centering
+\caption{Rendimiento de V3-GPU (RTX 3050, 5 épocas, $R=5$) variando $B$ en \texttt{large}, tiempo H2D y medición sin \texttt{synchronize()}.}
+\label{tab:gpu_batch}
+\footnotesize
+\begin{tabular}{@{}ccccccc@{}}
+\toprule
+\textbf{Lote $B$} & \textbf{V1 CPU [s]} & \textbf{V3-GPU [s] (sync)} & \textbf{Sin sync [s] (error)} & \textbf{H2D [ms]} & \textbf{Speedup GPU} & \textbf{GFLOP/s} \\
+\midrule
+256 & $21.39 \pm 0.17$ & $1.149 \pm 0.063$ & 1.155 ($+0.5\%$) & 17.3 & $18.6\times$ & 1,873.4 \\
+512 & $20.40 \pm 0.35$ & $0.854 \pm 0.002$ & 0.828 ($-3.1\%$) & 16.9 & $23.9\times$ & 2,514.5 \\
+1024 & $20.41 \pm 0.07$ & $0.766 \pm 0.002$ & 0.723 ($-5.6\%$) & 17.7 & $26.7\times$ & 2,806.1 \\
+\textbf{2048} & $20.58 \pm 0.13$ & $\mathbf{0.704 \pm 0.001}$ & 0.602 (\textbf{$-14.5\%$}) & 19.0 & $\mathbf{29.2\times}$ & \textbf{3,052.1} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{../results/final/fig_final_gpu_batch_scaling.png}
+    \caption{Escalamiento de V3-GPU (RTX 3050) al crecer el tamaño de lote $B$: GFLOP/s sostenidos por arquitectura (izquierda) y speedup exacto frente a V1 CPU en \texttt{large} (derecha).}
+    \label{fig:gpu_batch}
+\end{figure}
+
+Tres observaciones destacan de la Tabla~\ref{tab:gpu_batch}: (1)~la transferencia Host$\to$Device (H2D) de los 188~MB de Fashion-MNIST cuesta apenas $16.9\text{--}19.0$~ms ($\approx 10.6$~GB/s sobre PCIe~4.0), menos del $2.7\%$ del tiempo de 5 épocas; (2)~al subir $B$ de 256 a 2048, el rendimiento GPU crece de $1{,}873$ a \textbf{3,052~GFLOP/s} (\textbf{$29.2\times$} de aceleración sobre V1, CV $= 0.15\%$); y (3)~omitir \texttt{torch.cuda.synchronize()} subestima el tiempo real hasta en \textbf{$14.5\%$} en $B=2048$ porque el host Python termina de encolar los kernels antes de que la GPU concluya su ejecución. Nótese además que con tasa de aprendizaje fija ($\eta=0.01$), lotes muy grandes realizan menos pasos de SGD por época (29 pasos en $B=2048$ vs. 235 en $B=256$), por lo que en entrenamiento real a gran escala el incremento de $B$ debe acompañarse de escalamiento lineal de $\eta$ o más épocas.
+
+% ==================== SECCIÓN 6 ====================
+\section{Análisis con Leyes de Rendimiento y Modelo Roofline}
+
+\subsection{Ley de Amdahl y Métrica de Karp-Flatt: V2 (Memoria Compartida) vs. V3-DDP (Gloo)}
+
+Para comparar cuantitativamente el paralelismo en memoria compartida intra-nodo (V2) contra la comunicación distribuida por sockets TCP de PyTorch DDP (V3-DDP \texttt{gloo}), la Figura~\ref{fig:v2_vs_ddp} y la Tabla~\ref{tab:v2_vs_ddp} confrontan $S(P)$ y la métrica de \textbf{Karp-Flatt}:
+\begin{equation}
+    S_{\text{Amdahl}}(P) = \frac{1}{f_s + \frac{1 - f_s}{P}}, \qquad e(P) = \frac{\frac{1}{S(P)} - \frac{1}{P}}{1 - \frac{1}{P}} \quad (P \ge 2).
+\end{equation}
+
+\begin{table}[H]
+\centering
+\caption{Comparativa cara a cara V2 (memoria compartida) vs. V3-DDP (\texttt{gloo}) en arquitectura \texttt{large} ($B=512$, $R=5$).}
+\label{tab:v2_vs_ddp}
+\footnotesize
+\begin{tabular}{@{}c|cccc|ccc@{}}
+\toprule
+ & \multicolumn{4}{c|}{\textbf{V2 Multiprocessing (Memoria Compartida)}} & \multicolumn{3}{c}{\textbf{V3-DDP (PyTorch DDP, \texttt{gloo})}} \\
+\textbf{$P / W$} & \textbf{Tiempo [s]} & \textbf{$S(P)$} & \textbf{$E(P)$} & \textbf{$e(P)$ / Comm} & \textbf{Tiempo [s]} & \textbf{$S(W)$} & \textbf{$e(W)$} \\
+\midrule
+1 & $22.99 \pm 0.17$ & $0.91\times$ & 90.8\% & --- / 9.0\% & $21.00 \pm 0.17$ & $0.99\times$ & --- \\
+2 & $13.67 \pm 0.14$ & $1.53\times$ & 76.3\% & 0.310 / 13.8\% & $33.73 \pm 0.37$ & $0.62\times$ & 2.231 \\
+4 & $\mathbf{11.05 \pm 0.14}$ & $\mathbf{1.89\times}$ & \textbf{47.3\%} & \textbf{0.372} / 21.0\% & $\mathbf{17.51 \pm 0.54}$ & $\mathbf{1.19\times}$ & \textbf{0.785} \\
+6 & $11.99 \pm 0.06$ & $1.74\times$ & 29.0\% & 0.489 / 27.1\% & $18.58 \pm 0.32$ & $1.12\times$ & 0.868 \\
+8 & $16.07 \pm 0.33$ & $1.30\times$ & 16.2\% & 0.737 / 34.4\% & $21.86 \pm 1.92$ & $0.96\times$ & 1.054 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{../results/final/fig_final_v2_vs_v3ddp.png}
+    \caption{Comparación en CPU (\texttt{large}, $B=512$) de V2 (memoria compartida) frente a V3-DDP (\texttt{gloo}): Speedup $S(P)$ (izquierda) y métrica de Karp-Flatt $e(P)$ (derecha).}
+    \label{fig:v2_vs_ddp}
+\end{figure}
+
+El diagnóstico con Amdahl y Karp-Flatt explica con precisión el comportamiento físico de ambas implementaciones en CPU:
+\begin{enumerate}
+    \item \textbf{V2 (memoria compartida):} en $P \in \{1, 2, 4\}$, el ajuste de la Ley de Amdahl arroja $f_s \in [0.331, 0.363]$ ($S_{\max} \approx 2.8\text{--}3.0\times$) y $e(P)$ se mantiene casi constante ($\approx 0.31\text{--}0.37$). Al crecer a $P=6$ y $P=8$, $e(P)$ se dispara hasta $0.737$ ($0.767$ en \texttt{small}) y la comunicación sube a $34.4\%\text{--}44.6\%$, probando tres fuentes de overhead creciente: (i)~latencia de 236 barreras IPC/época, (ii)~saturación de la caché L3 compartida de 24~MB ($8 \times 5.85 = 46.8$~MB en \texttt{large}), y (iii)~\textbf{efecto de rezagados (\emph{stragglers}) por la arquitectura híbrida Alder Lake (6 P-cores + 8 E-cores)}, donde los P-cores esperan en cada barrera a los procesos planificados en E-cores más lentos.
+    \item \textbf{Por qué V2 supera a V3-DDP (\texttt{gloo}) en un solo nodo CPU:} mientras V2 intercambia gradientes directamente en RAM compartida sin pasar por la pila de red, \texttt{gloo} en Windows opera sobre \textbf{sockets TCP \emph{loopback}}. Esto introduce serialización de red y penalizaciones severas en $W=2$ (interacción Nagle/delayed-ACK en anillo de 2 pares, $e(2)=2.23$) y mantiene $e(W) \ge 0.785$ incluso en su óptimo ($W=4$, $1.19\times$; $W=6$ en \texttt{medium}, $1.34\times$). Por ello, \texttt{DDP} está diseñado para escalar horizontalmente entre nodos o múltiples GPUs con \textbf{NCCL} (NVLink/PCIe), no para reemplazar memoria compartida en un único CPU.
+\end{enumerate}
+
+\subsection{Escalamiento débil y Ley de Gustafson-Barsis}
+
+Evaluando V2 bajo carga proporcional al número de procesos ($N_P = 7{,}500 \cdot P$ en \texttt{large}, $B=512$, $R=5$), el tiempo pasa de $2.60 \pm 0.03$~s ($P=1$, $N=7{,}500$) a $3.38 \pm 0.01$~s ($P=2$, $S_{\text{esc}} = 1.54\times$, $E_{\text{débil}} = 76.8\%$), $5.52 \pm 0.23$~s ($P=4$, $S_{\text{esc}} = 1.88\times$, $27{,}212$~muestras/s) y $14.85 \pm 0.05$~s ($P=8$, $S_{\text{esc}} = 1.40\times$). Con tamaño de lote global $B$ fijo, duplicar $N_P$ duplica el número de barreras \emph{All-Reduce} por época mientras reduce a la mitad el sub-lote local $B/P$, impidiendo alcanzar el escalamiento lineal de Gustafson-Barsis ($S(P) = P - \alpha(P-1)$) a menos que también se escale proporcionalmente el lote global ($B_P = P \cdot b_{\text{local}}$).
+
+\subsection{Modelo Roofline Unificado: CPU vs. GPU (Puntos Extra)}
+
+La Figura~\ref{fig:roofline} integra en un mismo diagrama log-log los techos de hardware de nuestro CPU Intel Core i7-12700H ($BW = 55$~GB/s, 1 P-core $= 128$~GFLOP/s, 6 P-cores $= 768$~GFLOP/s, \emph{ridge point} $= 14.0$~FLOP/B) y de la GPU NVIDIA RTX~3050 Laptop ($BW = 192$~GB/s GDDR6, techo sostenido FP32 a 35~W $\approx 5.5$~TFLOP/s, \emph{ridge point} $= 28.6$~FLOP/B).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.84\textwidth]{../results/final/fig_final_roofline_cpu_gpu.png}
+    \caption{Modelo Roofline unificado (\texttt{large}, \texttt{float32}): evolución desde V1 (1 P-core) hasta V2 (multicore), V3-DDP y V3-GPU (RTX 3050 en $B=512$ y $B=2048$).}
+    \label{fig:roofline}
+\end{figure}
+
+El Modelo Roofline sintetiza toda la trayectoria del proyecto: en \texttt{large}, la intensidad aritmética es $I = 81.2$~FLOP/B ($B=512$) y $I = 152.9$~FLOP/B ($B=2048$), situando la carga plenamente en la región \textbf{\emph{compute-bound}} tanto en CPU como en GPU. V1 ya alcanza el \textbf{80.4\%} del pico de 1 P-core ($102.9$~GFLOP/s); V2 ($P=4$) supera ese techo logrando $194.5$~GFLOP/s ($25.3\%$ multi-core, acotado por barreras y L3); y \textbf{V3-GPU (RTX~3050)} da un salto de más de un orden de magnitud, alcanzando \textbf{2,514.5~GFLOP/s} en $B=512$ y \textbf{3,052.1~GFLOP/s} (\textbf{55.5\%} del techo sostenido FP32 de la GPU) en $B=2048$.
+
+% ==================== SECCIÓN 7 ====================
+\section{Conclusiones}
+
+\begin{enumerate}
+    \item \textbf{Perfilar antes de paralelizar paga dividendos inmediatos:} en H1 se descubrió que \texttt{DataLoader} con PIL consumía el $85.05\%$ del tiempo total; precargar los tensores normalizados en RAM aceleró $6.88\times$ la propia línea base secuencial y expuso el núcleo real de álgebra lineal densa ($94.61\%$ en GEMM).
+    \item \textbf{Corrección verificada en las tres versiones:} V1, V2, V3-DDP y V3-GPU reproducen idéntica convergencia (\texttt{Test Acc} $= 75.25\% / 75.24\%$, $|\Delta\text{Loss}| \le 5 \times 10^{-5}$), demostrando que el paralelismo de datos síncrono preserva exactamente la dinámica de optimización.
+    \item \textbf{Jerarquía de paradigmas paralelos:} en un solo nodo CPU, \textbf{V2} con memoria compartida (\texttt{share\_memory\_()}) alcanzó $2.00\times$ en $P=4$ ($194.5$~GFLOP/s), superando a \textbf{V3-DDP \texttt{gloo}} ($1.19\text{--}1.34\times$) al evitar la pila TCP \emph{loopback}. Sin embargo, las barreras BSP, la caché L3 y los E-cores heterogéneos limitan el escalamiento en CPU (Karp-Flatt $e(8) \approx 0.74$). Al trasladar esta carga altamente \emph{compute-bound} a \textbf{V3-GPU (CUDA)}, la aceleración salta a \textbf{$24.4\times$} ($B=512$) y hasta \textbf{$29.2\times$} ($B=2048$, $3.05$~TFLOP/s), confirmando por qué el entrenamiento moderno de redes neuronales combina GPU (CUDA/cuBLAS) con PyTorch DDP+NCCL para escalar a múltiples aceleradores.
+\end{enumerate}
+
+% ==================== SECCIÓN 8 ====================
+\section{Uso de Inteligencia Artificial Generativa}
+
+\begin{itemize}
+    \item \textbf{Herramienta utilizada:} Google Gemini / Antigravity.
+    \item \textbf{Propósito y alcance:} El uso de herramientas de inteligencia artificial se limitó estrictamente a labores de consulta y asistencia secundaria, tales como sugerencias de refactorización modular, revisión de sintaxis en scripts auxiliares de ajuste numérico (Amdahl, Gustafson-Barsis, Karp-Flatt y \textit{Roofline}), estructuración base del entorno en Colab/Kaggle y apoyo en el formato y edición técnica en \LaTeX{}.
+    \item \textbf{Regla de oro y validación:} El diseño arquitectónico, la implementación, la ejecución y la auditoría integral de las versiones V1--V3 (\texttt{common.py}, \texttt{v2\_multiprocessing.py}, \texttt{v3\_ddp.py}), así como el esquema \textit{Reduce-Scatter} con doble barrera y los experimentos de \textit{benchmarking} ($R = 5$), fueron desarrollados y validados por los integrantes del equipo. Esto incluye la detección y re-medición manual de anomalías provocadas por el ahorro de energía del sistema operativo. El equipo domina en su totalidad la lógica y el funcionamiento del proyecto, encontrándose plenamente capacitado para explicarlo, justificarlo y modificarlo durante la defensa en vivo.
+\end{itemize}
+
+% ==================== SECCIÓN 9 ====================
+\section{Contribución Individual}
+
+\begin{table}[H]
+\centering
+\caption{Contribución equitativa de los integrantes del Equipo 06 a lo largo de todo el proyecto integrador.}
+\footnotesize
+\begin{tabular}{@{}p{4.1cm}p{9.4cm}c@{}}
+\toprule
+\textbf{Integrante} & \textbf{Responsabilidades y entregables principales} & \textbf{\% Aportación} \\
+\midrule
+Arguello Ruelas Israel & Automatización de benchmarks H1/H2/V3 (\texttt{run\_h1\_profiling.py}, \texttt{run\_h2\_benchmark.py}, \texttt{run\_v3\_benchmark.py}), análisis estadístico, leyes de rendimiento (Amdahl, Gustafson-Barsis, Karp-Flatt, Roofline) y gráficas (\texttt{analyze\_and\_plot.py}, \texttt{analyze\_final.py}). & 33.3\% \\
+\addlinespace
+Guerra Salinas Edgar Rafael & Arquitectura del repositorio y módulo común (\texttt{common.py}), diseño PCAM (Método de Foster), implementación de V3 GPU/DDP (\texttt{v3\_ddp.py}), scripts/notebook para Colab/Kaggle (\texttt{colab\_h1\_h2\_v3\_gpu.ipynb}) e integración de reportes \LaTeX{} (H1, H2 y Final). & 33.3\% \\
+\addlinespace
+Sánchez Rolón Pedro & Implementación de V1 (\texttt{v1\_sequential.py}) y V2 (\texttt{v2\_multiprocessing.py}) en memoria compartida, aislamiento monohilo BLAS/OpenMP, perfilado profundo (\texttt{cProfile}/\texttt{torch.profiler}), verificación numérica de las 3 versiones y análisis arquitectónico CPU/GPU. & 33.3\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}

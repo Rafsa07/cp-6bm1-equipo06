@@ -24,3 +24,12 @@ practicas/practica1/src/hello_omp
 .idea/
 .DS_Store
 Thumbs.db
+
+# Temporales de compilación LaTeX
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz

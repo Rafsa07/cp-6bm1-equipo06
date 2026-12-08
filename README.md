@@ -66,14 +66,32 @@ Repositorio del equipo 06 para las Prácticas 1–6 y el proyecto integrador.
 
 ---
 
-## 📌 Proyecto Integrador: Entrenamiento Distribuido de un MLP con Paralelismo de Datos
+## 📌 Proyecto Integrador: Entrenamiento de un MLP con Paralelismo de Datos
 
-Este proyecto aborda la aceleración del entrenamiento de un Perceptrón Multicapa (MLP) para la clasificación de imágenes utilizando el conjunto de datos **Fashion-MNIST** (60,000 muestras de $28 \times 28$ píxeles en 10 clases).
+Este proyecto (Tema 2) aborda la aceleración del entrenamiento de un Perceptrón Multicapa (MLP) para clasificación de imágenes sobre **Fashion-MNIST** ($60{,}000$ muestras de entrenamiento y $10{,}000$ de prueba de $28 \times 28$ píxeles en 10 clases), ubicado en la carpeta [`Proyecto/`](Proyecto/).
 
-El objetivo principal es aplicar el patrón de **Paralelismo de Datos** (*Data Parallelism*), comparando incrementalmente tres arquitecturas computacionales:
-1. **V1 (Secuencial):** Ejecución monohilo en CPU como línea base de rendimiento.
-2. **V2 (Memoria Compartida):** Multiprocesamiento local en CPU mediante `torch.multiprocessing` con acumulación de gradientes.
-3. **V3 (Distribuida / GPU):** Entrenamiento multinodo/multi-GPU utilizando **PyTorch DDP** (`DistributedDataParallel`) y bibliotecas colectivas (`gloo`/`nccl`).
+Se implementaron, verificaron y compararon incrementalmente tres versiones con equivalencia numérica comprobada ($|\Delta\text{Loss}| \le 4.99 \times 10^{-5}$, `Test Acc` $= 75.25\% / 75.24\%$):
+1. **V1 (Secuencial — H1):** ejecución estrictamente monohilo en CPU (`Proyecto/src/v1_sequential.py`), perfilada por fases (`cProfile` / `torch.profiler`) y optimizada con precarga contigua en RAM ($6.88\times$ sobre `DataLoader` PIL).
+2. **V2 (Memoria Compartida — H2):** paralelismo de datos síncrono BSP en CPU con `torch.multiprocessing`, `share_memory_()` y *Reduce-Scatter* con doble barrera (`Proyecto/src/v2_multiprocessing.py`).
+3. **V3 (Distribuida / GPU — Entrega Final):** PyTorch `DistributedDataParallel` (`gloo`/`nccl`) y aceleración GPU CUDA (`Proyecto/src/v3_ddp.py`), junto con notebook listo para Google Colab / Kaggle (`Proyecto/notebooks/colab_h1_h2_v3_gpu.ipynb`).
+
+### 📊 Resumen de Resultados (i7-12700H + RTX 3050, `large`, $B=512$, 5 épocas, $R=5$)
+
+| Versión | Tiempo [s] ($\mu \pm \sigma$) | Speedup vs. V1 | GFLOP/s |
+| :--- | :---: | :---: | :---: |
+| **V1 Secuencial (1 hilo CPU)** | $20.88 \pm 0.12$ | $1.00\times$ | 102.9 |
+| **V2 Multiprocessing ($P=4$ CPU)** | $11.05 \pm 0.14$ | $1.89\times$ ($2.00\times$ en `small`/`medium`) | 194.5 |
+| **V3-DDP `gloo` ($W=4$ CPU)** | $17.51 \pm 0.54$ | $1.19\times$ ($1.34\times$ en `medium`) | 122.8 |
+| **V3-GPU CUDA (RTX 3050, $B=512$)** | **$0.854 \pm 0.002$** | **$24.44\times$** | **2,514.5** |
+| **V3-GPU CUDA (RTX 3050, $B=2048$)** | **$0.704 \pm 0.001$** | **$29.24\times$** | **3,052.1** |
+
+### 📂 Documentación y Reportes del Proyecto
+- **Instrucciones de reproducibilidad:** [`Proyecto/README.md`](Proyecto/README.md)
+- **Guía de scripts y defensa oral:** [`Proyecto/GUIA_PROYECTO.md`](Proyecto/GUIA_PROYECTO.md)
+- **Reporte Hito 1 (Diseño Foster + Perfilado V1):** [`Proyecto/docs/H1_reporte.pdf`](Proyecto/docs/H1_reporte.pdf) ([`.tex`](Proyecto/docs/H1_reporte.tex))
+- **Reporte Hito 2 (V2 Multiprocessing + Leyes):** [`Proyecto/docs/H2_reporte.pdf`](Proyecto/docs/H2_reporte.pdf) ([`.tex`](Proyecto/docs/H2_reporte.tex))
+- **Reporte Final (V1–V3 + Roofline CPU/GPU):** [`Proyecto/docs/Reporte_Final.pdf`](Proyecto/docs/Reporte_Final.pdf) ([`.tex`](Proyecto/docs/Reporte_Final.tex))
+- **Notebook Colab / Kaggle GPU:** [`Proyecto/notebooks/colab_h1_h2_v3_gpu.ipynb`](Proyecto/notebooks/colab_h1_h2_v3_gpu.ipynb)
 
 ---
 
