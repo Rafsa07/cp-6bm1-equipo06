@@ -1,0 +1,129 @@
+{
+  "small": {
+    "t1_v1_s": 3.479686600000059,
+    "amdahl_serial_fraction_fs": 0.33467692991414427,
+    "amdahl_parallel_fraction_fp": 0.6653230700858557,
+    "amdahl_max_speedup": 2.9879561768913474,
+    "amdahl_global_fs": 0.5347742686213446,
+    "max_measured_speedup": 2.0011077704171547,
+    "best_workers": 4,
+    "karp_flatt_by_p": {
+      "2": 0.34694985462197625,
+      "4": 0.3329642809402768,
+      "6": 0.5164540806634222,
+      "8": 0.7666486598452221
+    }
+  },
+  "medium": {
+    "t1_v1_s": 7.4993626399999815,
+    "amdahl_serial_fraction_fs": 0.33103491556927533,
+    "amdahl_parallel_fraction_fp": 0.6689650844307247,
+    "amdahl_max_speedup": 3.020829383753422,
+    "amdahl_global_fs": 0.5398494623083008,
+    "max_measured_speedup": 1.995695902713239,
+    "best_workers": 4,
+    "karp_flatt_by_p": {
+      "2": 0.3049529766438641,
+      "4": 0.33477112663003394,
+      "6": 0.5679278771349009,
+      "8": 0.7280063865724838
+    }
+  },
+  "large": {
+    "t1_v1_s": 20.87759702000012,
+    "amdahl_serial_fraction_fs": 0.36348052981821893,
+    "amdahl_parallel_fraction_fp": 0.6365194701817811,
+    "amdahl_max_speedup": 2.751178998501274,
+    "amdahl_global_fs": 0.5288700039930982,
+    "max_measured_speedup": 1.8900055965451459,
+    "best_workers": 4,
+    "karp_flatt_by_p": {
+      "2": 0.3099880074225172,
+      "4": 0.37213194982276576,
+      "6": 0.4889691419094082,
+      "8": 0.7368051058807714
+    }
+  },
+  "gustafson_weak_scaling": {
+    "t1_weak_s": 2.5951067400000283,
+    "alpha_used": 0.36348052981821893,
+    "records": [
+      {
+        "workers": 1,
+        "num_samples": 7500,
+        "train_mean_s": 2.5951067400000283,
+        "train_std_s": 0.03348392953981716,
+        "throughput_mean": 14452.198924561953,
+        "gflops_mean": 103.48621328843339,
+        "comm_sync_pct": 0.0,
+        "scaled_speedup": 1.0,
+        "weak_efficiency": 1.0
+      },
+      {
+        "workers": 2,
+        "num_samples": 15000,
+        "train_mean_s": 3.378775999999834,
+        "train_std_s": 0.011652892301583541,
+        "throughput_mean": 22197.599379889954,
+        "gflops_mean": 158.9478193532487,
+        "comm_sync_pct": 13.796237914672275,
+        "scaled_speedup": 1.536122394618735,
+        "weak_efficiency": 0.7680611973093675
+      },
+      {
+        "workers": 4,
+        "num_samples": 30000,
+        "train_mean_s": 5.520599799999855,
+        "train_std_s": 0.23328493829247957,
+        "throughput_mean": 27211.813986564182,
+        "gflops_mean": 194.85253426679566,
+        "comm_sync_pct": 20.53550640441079,
+        "scaled_speedup": 1.8803078172774608,
+        "weak_efficiency": 0.4700769543193652
+      },
+      {
+        "workers": 8,
+        "num_samples": 60000,
+        "train_mean_s": 14.850966039999912,
+        "train_std_s": 0.04902140119687078,
+        "throughput_mean": 20200.882179906184,
+        "gflops_mean": 144.6501541250857,
+        "comm_sync_pct": 34.66721495347146,
+        "scaled_speedup": 1.3979463601278526,
+        "weak_efficiency": 0.17474329501598157
+      }
+    ]
+  },
+  "roofline": [
+    {
+      "arch": "small",
+      "batch_size": 512,
+      "arithmetic_intensity_flop_per_byte": 43.20059709132375,
+      "v1_gflops_s": 86.86657919677069,
+      "v2_best_workers": 4,
+      "v2_best_gflops_s": 173.9168338968217,
+      "ridge_point_1core": 2.327272727272727,
+      "ridge_point_multicore": 13.963636363636363
+    },
+    {
+      "arch": "medium",
+      "batch_size": 512,
+      "arithmetic_intensity_flop_per_byte": 60.69915535092103,
+      "v1_gflops_s": 96.34097135061816,
+      "v2_best_workers": 4,
+      "v2_best_gflops_s": 192.42127029181356,
+      "ridge_point_1core": 2.327272727272727,
+      "ridge_point_multicore": 13.963636363636363
+    },
+    {
+      "arch": "large",
+      "batch_size": 512,
+      "arithmetic_intensity_flop_per_byte": 81.22041552227928,
+      "v1_gflops_s": 102.89640393679147,
+      "v2_best_workers": 4,
+      "v2_best_gflops_s": 194.49388767829055,
+      "ridge_point_1core": 2.327272727272727,
+      "ridge_point_multicore": 13.963636363636363
+    }
+  ]
+}

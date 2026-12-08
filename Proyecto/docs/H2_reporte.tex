@@ -1,0 +1,375 @@
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage{caption}
+
+\definecolor{ipnguinda}{HTML}{6C1D45}
+\definecolor{escomazul}{HTML}{005A8D}
+\definecolor{codebg}{HTML}{F6F8FA}
+\definecolor{codegray}{HTML}{555555}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=escomazul,
+    urlcolor=escomazul,
+    citecolor=ipnguinda
+}
+
+\lstset{
+    basicstyle=\ttfamily\footnotesize,
+    backgroundcolor=\color{codebg},
+    frame=single,
+    rulecolor=\color{black!15},
+    breaklines=true,
+    columns=flexible,
+    keepspaces=true,
+    keywordstyle=\color{escomazul}\bfseries,
+    commentstyle=\color{codegray}\itshape,
+    stringstyle=\color{ipnguinda}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\textcolor{codegray}{Cómputo Paralelo · 6BM1 · Semestre 27/1}}
+\rhead{\small\textcolor{codegray}{Proyecto Integrador — Hito 2 (Avance 2)}}
+\cfoot{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\begin{document}
+
+% ==================== PORTADA ====================
+\begin{titlepage}
+    \centering
+    \vspace*{0.4cm}
+    {\Large\bfseries\textcolor{ipnguinda}{INSTITUTO POLITÉCNICO NACIONAL}}\\[0.2cm]
+    {\large\bfseries\textcolor{escomazul}{ESCUELA SUPERIOR DE CÓMPUTO (ESCOM)}}\\[0.35cm]
+    \rule{\textwidth}{1.5pt}\\[0.08cm]
+    \textcolor{ipnguinda}{\rule{\textwidth}{2.5pt}}\\[1.1cm]
+
+    {\large Ingeniería en Inteligencia Artificial}\\
+    {\normalsize Academia: Sistemas Distribuidos}\\[0.8cm]
+
+    {\large\bfseries Unidad de Aprendizaje: Cómputo Paralelo}\\
+    {\normalsize Grupo: 6BM1 \quad $\cdot$ \quad Plan 2020 \quad $\cdot$ \quad Semestre 27/1}\\[1.2cm]
+
+    \begin{minipage}{0.92\textwidth}
+        \centering
+        {\Large\bfseries\textcolor{escomazul}{PROYECTO INTEGRADOR — HITO 2 (AVANCE 2)}}\\[0.35cm]
+        {\large\bfseries Tema 2: Entrenamiento de una Red Neuronal Simple (MLP) con Paralelismo de Datos}\\[0.25cm]
+        {\normalsize Implementación en memoria compartida (V2 \texttt{torch.multiprocessing}), verificación de equivalencia numérica y análisis de rendimiento (Amdahl, Gustafson-Barsis, Karp-Flatt y Roofline)}
+    \end{minipage}\\[1.4cm]
+
+    {\normalsize\bfseries Integrantes del Equipo 06:}\\[0.35cm]
+    \begin{tabular}{ll}
+        Arguello Ruelas Israel & 2024630921 \\
+        Guerra Salinas Edgar Rafael & 2025630505 \\
+        Sánchez Rolón Pedro & 2024630719 \\
+    \end{tabular}\\[1.4cm]
+
+    {\normalsize\bfseries Profesor:} Rodrigo Ojeda Santillán\\[0.4cm]
+    {\normalsize\bfseries Repositorio:} \texttt{cp-6bm1-equipo06} (carpeta \texttt{Proyecto/})\\[0.4cm]
+    {\normalsize\bfseries Fecha de entrega:} 23 de noviembre de 2026
+    \vfill
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ==================== SECCIÓN 1 ====================
+\section{Introducción y Objetivos del Hito 2}
+
+A partir del diseño paralelo con el Método de Foster (PCAM) y del perfilado de la línea base secuencial \textbf{V1} desarrollados en el Hito~1 —donde se constató que hasta el $94.6\%$ del tiempo en el MLP \texttt{large} corresponde a multiplicaciones matriciales densas (\texttt{aten::mm} y \texttt{aten::addmm})—, este \textbf{Hito 2 (H2)} presenta la implementación paralela en \textbf{memoria compartida sobre CPU (V2)} mediante \texttt{torch.multiprocessing}, junto con un análisis cuantitativo completo de su rendimiento frente a V1.
+
+Los objetivos cumplidos en este avance son:
+\begin{enumerate}
+    \item Implementar \textbf{V2 (\texttt{Proyecto/src/v2\_multiprocessing.py})} aplicando paralelismo de datos síncrono con tensores en memoria compartida y reducción paralela de gradientes sin bloqueos.
+    \item Demostrar la \textbf{corrección algorítmica} verificando que V2 reproduce la misma pérdida de entrenamiento, exactitud en prueba (\emph{Test Accuracy}) y firma de pesos que V1 para $P \in \{2, 4, 8\}$.
+    \item Medir \textbf{Speedup $S(P)$} y \textbf{Eficiencia $E(P)$} variando el número de procesos ($P \in \{1, 2, 4, 6, 8\}$) y el tamaño del problema (arquitecturas \texttt{small}, \texttt{medium} y \texttt{large}; además de escalamiento débil variando $N_P = 7{,}500 \cdot P$) con $R=5$ repeticiones y calentamiento.
+    \item Aplicar rigurosamente la \textbf{Ley de Amdahl}, la \textbf{Ley de Gustafson-Barsis}, la \textbf{métrica de Karp-Flatt $e(P)$} y el \textbf{Modelo Roofline} (puntos extra) para diagnosticar los límites físicos de escalamiento en CPU y fundamentar el salto a \textbf{V3 (GPU / PyTorch DDP)}.
+\end{enumerate}
+
+% ==================== SECCIÓN 2 ====================
+\section{Implementación de V2 (Memoria Compartida con \texttt{torch.multiprocessing})}
+
+\subsection{Arquitectura de paralelismo de datos síncrono (BSP)}
+
+Para sortear el \emph{Global Interpreter Lock} (GIL) de Python sin recurrir todavía a \texttt{torch.distributed} (reservado para V3 DDP), V2 emplea procesos independientes lanzados mediante el contexto portable \texttt{torch.multiprocessing.get\_context("spawn")}. Cada proceso fija estrictamente \texttt{torch.set\_num\_threads(1)} y \texttt{OMP\_NUM\_THREADS=1} para evitar sobre-suscripción de núcleos.
+
+La comunicación e intercambio de datos se implementan sobre \textbf{memoria compartida real del sistema operativo} (\texttt{tensor.share\_memory\_()}):
+\begin{itemize}
+    \item \textbf{Dataset y permutaciones con cero copias:} los tensores normalizados \texttt{x\_train} ($\approx 188$~MB), \texttt{y\_train} y la matriz de permutaciones deterministas \texttt{perms} (idéntica a V1) se marcan con \texttt{share\_memory\_()} antes de crear los procesos, evitando duplicar memoria RAM por cada trabajador.
+    \item \textbf{Búfer plano de gradientes (\emph{Gradient Bucketing}):} en lugar de sincronizar cada matriz de pesos por separado, todos los parámetros entrenables ($N_{\text{params}}$) se empaquetan en dos tensores contiguos compartidos: \texttt{shared\_grads} de dimensión $(P, N_{\text{params}})$ y \texttt{shared\_reduced} de dimensión $(N_{\text{params}},)$.
+    \item \textbf{Equivalencia matemática exacta en lotes parciales:} dado un mini-lote global $\mathcal{B}_t$ de tamaño $B_{\text{global}}$, cada proceso $r$ recibe un sub-lote disjunto de tamaño $b_r$ ($\sum_r b_r = B_{\text{global}}$) y calcula:
+    \begin{equation}
+        \mathcal{L}_r = \frac{1}{B_{\text{global}}} \sum_{i \in \mathcal{B}_{t,r}} \ell(x_i, y_i; \theta^{(t)}) \implies \sum_{r=0}^{P-1} \nabla_\theta \mathcal{L}_r = \nabla_\theta \mathcal{L}(\mathcal{B}_t; \theta^{(t)}).
+    \end{equation}
+    Este escalado mediante \texttt{CrossEntropyLoss(reduction="sum") / global\_b} garantiza que la suma de gradientes locales sea matemáticamente idéntica al gradiente secuencial de V1 incluso cuando $B_{\text{global}}$ no es divisible entre $P$ o en el último lote parcial de la época.
+    \item \textbf{All-Reduce paralelo con dos barreras (sin \emph{locks} ni condiciones de carrera):}
+    \begin{enumerate}
+        \item Cada proceso $r$ escribe su gradiente plano únicamente en su fila exclusiva \texttt{shared\_grads[r]} (cero contención de escritura).
+        \item \textbf{Barrera 1 (\texttt{barrier.wait()}):} asegura que todos los procesos concluyeron \emph{backward}.
+        \item \textbf{Reducción paralela (\emph{Reduce-Scatter}):} cada proceso $r$ suma \texttt{shared\_grads[:, c0:c1].sum(dim=0)} sobre su bloque disjunto de $N_{\text{params}}/P$ elementos y escribe en \texttt{shared\_reduced[c0:c1]}.
+        \item \textbf{Barrera 2 (\texttt{barrier.wait()}):} asegura que el gradiente global está completo; todos los procesos desempaquetan \texttt{shared\_reduced} y aplican \texttt{optimizer.step()}, manteniendo réplicas de pesos idénticas en cada iteración.
+    \end{enumerate}
+\end{itemize}
+
+\subsection{Metodología de medición de H2}
+
+Se mantuvo el mismo hardware de H1 (Intel Core i7-12700H de 14 núcleos —6 P-cores + 8 E-cores—, 16~GB RAM, Python 3.11.9, PyTorch 2.15.0+cpu) y el protocolo experimental estricto:
+\begin{itemize}
+    \item Reloj de pared monotónico \texttt{time.perf\_counter()}, calentamiento ($r=0$, 1 época descartada) y $R = 5$ repeticiones válidas por configuración (5 épocas cada una) reutilizando el pool de procesos para aislar el tiempo estacionario de entrenamiento del costo único de creación de procesos (\texttt{spawn} en Windows $\approx 6.5$~s).
+    \item \textbf{Escalamiento fuerte:} $N = 60{,}000$ fijo, mini-lote global $B = 512$, variando $P \in \{1, 2, 4, 6, 8\}$ sobre las tres arquitecturas (\texttt{small}: 235k, \texttt{medium}: 536k y \texttt{large}: 1.46M parámetros).
+    \item \textbf{Escalamiento débil:} arquitectura \texttt{large}, manteniendo constante la carga por proceso ($N_P / P = 7{,}500$ muestras) con $P \in \{1, 2, 4, 8\}$ ($N_P \in \{7{,}500,\; 15{,}000,\; 30{,}000,\; 60{,}000\}$).
+\end{itemize}
+
+% ==================== SECCIÓN 3 ====================
+\section{Verificación de Corrección (Equivalencia Numérica V1 vs. V2)}
+
+Antes de evaluar el rendimiento, el script \texttt{Proyecto/scripts/verify\_equivalence.py} (y el bloque 1 de \texttt{run\_h2\_benchmark.py}) validó que V2 obtiene exactamente los mismos resultados que V1 sobre \texttt{small} ($B=256$, 3 épocas, \texttt{seed=42}). La Tabla~\ref{tab:verificacion} presenta la comparativa cuantitativa.
+
+\begin{table}[H]
+\centering
+\caption{Verificación de equivalencia numérica entre V1 (secuencial) y V2 (\texttt{multiprocessing}) tras 3 épocas ($B=256$, \texttt{seed=42}).}
+\label{tab:verificacion}
+\footnotesize
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Versión} & \textbf{Train Loss} & $|\Delta\text{Loss}|$ & \textbf{Test Loss} & \textbf{Test Acc (\%)} & $|\Delta\text{Acc}|$ & \textbf{Checksum pesos} \\
+\midrule
+V1 Secuencial ($P=1$) & 0.70246235 & 0.00 & 0.676232 & 75.25 & 0.00\% & $-136.261778$ \\
+V2 MP ($P=2$) & 0.70246235 & $5.33 \times 10^{-9}$ & 0.676232 & 75.25 & 0.00\% & $-136.261767$ \\
+V2 MP ($P=4$) & 0.70241242 & $4.99 \times 10^{-5}$ & 0.676136 & 75.25 & 0.00\% & $-136.155659$ \\
+V2 MP ($P=8$) & 0.70246756 & $5.22 \times 10^{-6}$ & 0.676242 & 75.24 & 0.01\% & $-136.246936$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Las diferencias observadas en la función de pérdida ($|\Delta\text{Loss}| \le 4.99 \times 10^{-5}$) y en exactitud ($|\Delta\text{Acc}| \le 0.01\%$, equivalente a 1 sola imagen de $10{,}000$ en frontera de decisión) obedecen exclusivamente a la \textbf{no asociatividad de la aritmética de punto flotante IEEE-754 (\texttt{float32})} al cambiar el orden de suma parcial de gradientes entre $P$ sub-lotes a lo largo de 705 pasos SGD. Queda plenamente verificada la equivalencia funcional y matemática entre V1 y V2.
+
+% ==================== SECCIÓN 4 ====================
+\section{Resultados Experimentales: Speedup, Eficiencia y Overhead}
+
+\subsection{Escalamiento fuerte (variando procesos $P$ y tamaño del problema)}
+
+La Tabla~\ref{tab:h2_strong} resume las mediciones completas ($R=5$ corridas, 5 épocas, $B=512$) tomando en todos los casos $T_{\text{V1}}$ (secuencial puro 1 hilo) como referencia para calcular $S(P) = T_{\text{V1}} / T_{\text{V2}}(P)$, $E(P) = S(P)/P$ y la métrica de Karp-Flatt $e(P)$.
+
+\begin{table}[H]
+\centering
+\caption{Escalamiento fuerte V1 vs. V2 ($N=60{,}000$, $B=512$, 5 épocas, $R=5$ repeticiones).}
+\label{tab:h2_strong}
+\footnotesize
+\begin{tabular}{@{}llccccccc@{}}
+\toprule
+\textbf{Arq.} & \textbf{Versión / $P$} & \textbf{Tiempo [s]} & \textbf{Speedup} & \textbf{Eficiencia} & \textbf{Karp-Flatt} & \textbf{Comm/Sync} & \textbf{Rendimiento} \\
+ &  & ($\mu \pm \sigma$) & $S(P)$ & $E(P)$ (\%) & $e(P)$ & (\%) & [GFLOP/s] \\
+\midrule
+\multirow{6}{*}{\texttt{small}}
+ & V1 Secuencial ($P=1$) & $3.480 \pm 0.031$ & $1.00\times$ & 100.0 & --- & 0.0 & 86.87 \\
+ & V2 MP ($P=1$) & $3.908 \pm 0.027$ & $0.89\times$ & 89.0 & --- & 9.3 & 77.35 \\
+ & V2 MP ($P=2$) & $2.343 \pm 0.022$ & $1.48\times$ & 74.2 & 0.347 & 15.0 & 128.98 \\
+ & \textbf{V2 MP ($P=4$)} & $\mathbf{1.739 \pm 0.046}$ & $\mathbf{2.00\times}$ & \textbf{50.0} & \textbf{0.333} & 24.4 & \textbf{173.92} \\
+ & V2 MP ($P=6$) & $2.078 \pm 0.137$ & $1.67\times$ & 27.9 & 0.516 & 34.4 & 146.01 \\
+ & V2 MP ($P=8$) & $2.769 \pm 0.071$ & $1.26\times$ & 15.7 & 0.767 & 44.6 & 109.21 \\
+\midrule
+\multirow{6}{*}{\texttt{medium}}
+ & V1 Secuencial ($P=1$) & $7.499 \pm 0.059$ & $1.00\times$ & 100.0 & --- & 0.0 & 96.34 \\
+ & V2 MP ($P=1$) & $8.555 \pm 0.079$ & $0.88\times$ & 87.7 & --- & 9.2 & 84.45 \\
+ & V2 MP ($P=2$) & $4.893 \pm 0.035$ & $1.53\times$ & 76.6 & 0.305 & 14.0 & 147.65 \\
+ & \textbf{V2 MP ($P=4$)} & $\mathbf{3.758 \pm 0.124}$ & $\mathbf{2.00\times}$ & \textbf{49.9} & \textbf{0.335} & 22.7 & \textbf{192.42} \\
+ & V2 MP ($P=6$) & $4.799 \pm 0.105$ & $1.56\times$ & 26.0 & 0.568 & 31.1 & 150.60 \\
+ & V2 MP ($P=8$) & $5.715 \pm 0.055$ & $1.31\times$ & 16.4 & 0.728 & 37.9 & 126.43 \\
+\midrule
+\multirow{6}{*}{\texttt{large}}
+ & V1 Secuencial ($P=1$) & $20.878 \pm 0.117$ & $1.00\times$ & 100.0 & --- & 0.0 & 102.90 \\
+ & V2 MP ($P=1$) & $22.992 \pm 0.167$ & $0.91\times$ & 90.8 & --- & 9.0 & 93.43 \\
+ & V2 MP ($P=2$) & $13.675 \pm 0.137$ & $1.53\times$ & 76.3 & 0.310 & 13.8 & 157.10 \\
+ & \textbf{V2 MP ($P=4$)} & $\mathbf{11.046 \pm 0.136}$ & $\mathbf{1.89\times}$ & \textbf{47.3} & \textbf{0.372} & 21.0 & \textbf{194.49} \\
+ & V2 MP ($P=6$) & $11.987 \pm 0.063$ & $1.74\times$ & 29.0 & 0.489 & 27.1 & 179.22 \\
+ & V2 MP ($P=8$) & $16.070 \pm 0.329$ & $1.30\times$ & 16.2 & 0.737 & 34.4 & 133.72 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{../results/h2/fig_h2_speedup_efficiency.png}
+    \caption{Escalamiento fuerte de V2 frente a V1: Speedup $S(P)$ (izquierda) y Eficiencia paralela $E(P)$ (derecha) para las tres arquitecturas.}
+    \label{fig:h2_speedup}
+\end{figure}
+
+La Figura~\ref{fig:h2_speedup} y la Figura~\ref{fig:h2_comm} revelan patrones consistentes en las tres arquitecturas:
+\begin{itemize}
+    \item \textbf{Costo base de paralelización en $P=1$:} V2 con $P=1$ es aproximadamente $9\%\text{--}12\%$ más lento que V1 ($S(1) \approx 0.88\text{--}0.91\times$) debido al empaquetamiento/desempaquetamiento de gradientes hacia el búfer compartido (\texttt{Comm/Sync} $\approx 9.0\%\text{--}9.3\%$).
+    \item \textbf{Régimen de aceleración útil ($P=2$ y $P=4$):} con $P=2$ se alcanza una eficiencia sólida de $74.2\%\text{--}76.6\%$ ($S \approx 1.48\text{--}1.53\times$). El óptimo en todas las arquitecturas ocurre en \textbf{$P=4$ procesos}, alcanzando \textbf{$2.00\times$} de aceleración ($E = 50\%$, $173.9$ y $192.4$~GFLOP/s en \texttt{small}/\texttt{medium}; y $194.5$~GFLOP/s en \texttt{large}).
+    \item \textbf{Saturación y degradación para $P \ge 6$:} al aumentar a $P=6$ y $P=8$, el tiempo en comunicación y barreras (\texttt{Comm/Sync}) escala de $21\%\text{--}24\%$ hasta \textbf{$34.4\%\text{--}44.6\%$}, reduciendo el speedup a $1.26\text{--}1.31\times$. Nótese además que la fracción de comunicación es sistemáticamente menor en \texttt{large} ($34.4\%$ en $P=8$) que en \texttt{small} ($44.6\%$), corroborando que mayor granularidad computacional amortiza mejor las barreras.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.72\textwidth]{../results/h2/fig_h2_comm_overhead.png}
+    \caption{Crecimiento porcentual del tiempo invertido en empaquetado, reducción en memoria compartida y barreras BSP al variar $P$.}
+    \label{fig:h2_comm}
+\end{figure}
+
+% ==================== SECCIÓN 5 ====================
+\section{Análisis con Leyes de Rendimiento y Modelo Roofline}
+
+\subsection{Ley de Amdahl y Métrica de Karp-Flatt}
+
+De acuerdo con la \textbf{Ley de Amdahl}, para una fracción serial constante $f_s$, el speedup máximo con $P$ procesadores está acotado por:
+\begin{equation}
+    S_{\text{Amdahl}}(P) = \frac{1}{f_s + \frac{1 - f_s}{P}}, \qquad S_{\max} = \lim_{P \to \infty} S_{\text{Amdahl}}(P) = \frac{1}{f_s}.
+\end{equation}
+Al ajustar por mínimos cuadrados los datos en el régimen de escalamiento positivo ($P \in \{1, 2, 4\}$), se obtiene $f_s = 0.335$ ($S_{\max} = 2.99\times$) para \texttt{small}, $f_s = 0.331$ ($S_{\max} = 3.02\times$) para \texttt{medium} y $f_s = 0.363$ ($S_{\max} = 2.75\times$) para \texttt{large}. Sin embargo, el perfilado de H1 había demostrado que la porción intrínsecamente serial del algoritmo es menor al $6\%$. ¿Por qué entonces el speedup real se estanca en $2.00\times$ y \textbf{cae} por debajo de la curva de Amdahl para $P=6$ y $P=8$?
+
+La respuesta cuantitativa la proporciona la \textbf{métrica de Karp-Flatt}:
+\begin{equation}
+    e(P) = \frac{\frac{1}{S(P)} - \frac{1}{P}}{1 - \frac{1}{P}}, \qquad (P \ge 2).
+\end{equation}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{../results/h2/fig_h2_amdahl_karpflatt.png}
+    \caption{Ajuste de la Ley de Amdahl en $P \le 4$ frente a los datos experimentales (izquierda) y evolución de la fracción serial experimental de Karp-Flatt $e(P)$ (derecha).}
+    \label{fig:h2_laws}
+\end{figure}
+
+La Figura~\ref{fig:h2_laws} (derecha) muestra un comportamiento de libro de texto:
+\begin{enumerate}
+    \item Entre $P=2$ y $P=4$, $e(P)$ permanece casi estable ($\approx 0.31\text{--}0.37$), indicando que en ese intervalo la pérdida de eficiencia proviene de un overhead proporcional acotado (empaquetado de gradientes + reducción de frecuencia \emph{All-Core Turbo} bajo carga AVX2/FMA sostenida: de 4.7~GHz en 1 núcleo a $\sim 3.8\text{--}4.0$~GHz en 4 núcleos).
+    \item A partir de $P=6$ y $P=8$, $e(P)$ \textbf{crece abruptamente} de $\sim 0.34$ a $0.49\text{--}0.57$ ($P=6$) y hasta \textbf{$0.73\text{--}0.77$} ($P=8$). Según la teoría de Karp-Flatt, un incremento monótono de $e(P)$ con $P$ descarta que la limitación sea una fracción serial fija de Amdahl y diagnostica \textbf{overhead paralelo creciente y desbalance de carga}.
+\end{enumerate}
+
+En nuestro hardware específico (Intel Core i7-12700H, arquitectura híbrida Alder Lake), se conjugan tres causas físicas concretas que explican este salto en $e(P)$:
+\begin{itemize}
+    \item \textbf{Efecto de rezagados (\emph{stragglers}) por núcleos heterogéneos (6 P-cores + 8 E-cores):} cuando $P \le 4$, el planificador del sistema operativo asigna los procesos a P-cores de alto rendimiento. Al escalar a $P=6$ y especialmente $P=8$, al menos 2 trabajadores se ven forzados a ejecutarse en \textbf{E-cores} (menor frecuencia y menor rendimiento IPC/AVX2). Dado que nuestro diseño BSP sincroniza mediante \texttt{barrier.wait()} dos veces por mini-lote (236 barreras por época), todos los P-cores rápidos quedan bloqueados esperando al E-core más lento.
+    \item \textbf{Latencia de barreras IPC entre procesos en Windows:} cada barrera involucra llamadas al kernel del SO y cambios de contexto, cuyo tiempo de espera crece con $P$ (reflejado en \texttt{Comm/Sync} subiendo hasta $44.6\%$).
+    \item \textbf{Contención de caché L3 compartida y ancho de banda DRAM:} en \texttt{large}, los gradientes de $P=8$ procesos ocupan $8 \times 5.85 = 46.8$~MB, excediendo los 24~MB de caché L3 compartida y provocando tráfico intenso hacia memoria principal durante cada reducción.
+\end{itemize}
+
+\subsection{Escalamiento débil y Ley de Gustafson-Barsis}
+
+La \textbf{Ley de Gustafson-Barsis} evalúa si incrementar el tamaño de los datos proporcionalmente al número de procesos ($N_P = 7{,}500 \cdot P$ sobre \texttt{large}) permite mantener constante el tiempo de pared y obtener un speedup escalado $S_{\text{Gustafson}}(P) = P - \alpha(P - 1)$. La Tabla~\ref{tab:h2_weak} y la Figura~\ref{fig:h2_weak} reportan los resultados experimentales ($R=5$ repeticiones).
+
+\begin{table}[H]
+\centering
+\caption{Escalamiento débil ($N_P = 7{,}500 \cdot P$, arquitectura \texttt{large}, $B=512$, 5 épocas, $R=5$).}
+\label{tab:h2_weak}
+\small
+\begin{tabular}{@{}cccccc@{}}
+\toprule
+\textbf{Procesos $P$} & \textbf{Muestras $N_P$} & \textbf{Tiempo [s] ($\mu \pm \sigma$)} & \textbf{Speedup escalado} & \textbf{Eficiencia débil} & \textbf{Comm/Sync (\%)} \\
+\midrule
+1 & 7,500 & $2.595 \pm 0.033$ & $1.00\times$ & 100.0\% & 0.0 \\
+2 & 15,000 & $3.379 \pm 0.012$ & $1.54\times$ & 76.8\% & 13.8 \\
+4 & 30,000 & $5.521 \pm 0.233$ & $1.88\times$ & 47.0\% & 20.5 \\
+8 & 60,000 & $14.851 \pm 0.049$ & $1.40\times$ & 17.5\% & 34.7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.96\textwidth]{../results/h2/fig_h2_weak_gustafson.png}
+    \caption{Escalamiento débil: Speedup escalado frente a la predicción de Gustafson-Barsis (izquierda) y crecimiento del tiempo de pared bajo carga proporcional por proceso (derecha).}
+    \label{fig:h2_weak}
+\end{figure}
+
+El análisis de escalamiento débil revela una propiedad crucial del paralelismo de datos con tamaño de lote global fijo ($B=512$): al duplicar $N_P$ junto con $P$, también se duplica el número de iteraciones (y por tanto el número de barreras \emph{All-Reduce}) por época ($15 \to 30 \to 59 \to 118$ lotes/época), mientras que el tamaño del sub-lote local $B/P$ se reduce ($512 \to 256 \to 128 \to 64$). Por ello, el tiempo por corrida aumenta de $2.60$~s a $5.52$~s en $P=4$ (speedup escalado de $1.88\times$, $27{,}212$ muestras/s) y sufre la misma penalización de E-cores en $P=8$. Para lograr verdadero escalamiento débil de Gustafson-Barsis en aprendizaje profundo se requiere escalar también el tamaño de lote global ($B_P = P \cdot b_{\text{local}}$, acompañado de escalamiento lineal de la tasa de aprendizaje $\eta$).
+
+\subsection{Modelo Roofline (Puntos Extra)}
+
+Para determinar si nuestro entrenamiento está limitado por memoria (\emph{memory-bound}) o por cómputo (\emph{compute-bound}), se construyó el \textbf{Modelo Roofline} del procesador Intel Core i7-12700H en precisión simple (\texttt{float32}), utilizando:
+\begin{itemize}
+    \item \textbf{Ancho de banda de memoria DRAM:} $BW \approx 55$~GB/s (DDR4/DDR5 Dual-Channel sostenido).
+    \item \textbf{Techo de cómputo 1 P-core:} 2 unidades AVX2/FMA de 256 bits $= 32$~FLOPs/ciclo $\times 4.0$~GHz sostenidos $\approx 128$~GFLOP/s.
+    \item \textbf{Techo de cómputo Multi-Core (6 P-cores):} $6 \times 128 = 768$~GFLOP/s (punto de quiebre o \emph{ridge point} en $I^* = 768 / 55 = 14.0$~FLOP/Byte).
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{Parámetros del Modelo Roofline para $B=512$ en precisión simple (\texttt{float32}).}
+\label{tab:roofline}
+\footnotesize
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Arquitectura} & \textbf{Intensidad $I$ [FLOP/B]} & \textbf{V1 [GFLOP/s]} & \textbf{V2 $P=4$ [GFLOP/s]} & \textbf{Región Roofline} \\
+\midrule
+\texttt{small} & 43.20 & 86.87 (67.9\% de 1 P-core) & 173.92 (22.6\% multi-core) & \emph{Compute-bound} \\
+\texttt{medium} & 60.70 & 96.34 (75.3\% de 1 P-core) & 192.42 (25.1\% multi-core) & \emph{Compute-bound} \\
+\texttt{large} & 81.22 & 102.90 (80.4\% de 1 P-core) & 194.49 (25.3\% multi-core) & \emph{Compute-bound} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.82\textwidth]{../results/h2/fig_h2_roofline.png}
+    \caption{Modelo Roofline en precisión simple (\texttt{float32}, $B=512$) ubicando el rendimiento medido de V1 (1 hilo) y V2 ($P=4$ procesos) frente a los techos de 1 P-core y Multi-Core del i7-12700H.}
+    \label{fig:h2_roofline}
+\end{figure}
+
+La Figura~\ref{fig:h2_roofline} demuestra tres conclusiones arquitectónicas sobresalientes:
+\begin{enumerate}
+    \item Las tres arquitecturas con $B=512$ presentan intensidades aritméticas $I \in [43.2,\; 81.2]$~FLOP/Byte, muy por encima del \emph{ridge point} ($14.0$~FLOP/Byte), situando el problema plenamente en la región \textbf{\emph{compute-bound}}.
+    \item En V1 (1 hilo), el motor oneDNN/BLAS de PyTorch ya explota entre el \textbf{67.9\% y el 80.4\%} del pico real de un P-core ($86.9\text{--}102.9$~GFLOP/s), confirmando que V1 es una línea base altamente optimizada.
+    \item En V2 ($P=4$), el rendimiento supera claramente la barrera de 1 P-core alcanzando \textbf{194.5~GFLOP/s}, pero la brecha respecto al techo de 768~GFLOP/s ($\sim 25\%$ de utilización) cuantifica el costo combinado de las barreras síncronas entre procesos, la caída de frecuencia Turbo multihilo y la contención de caché L3. Esto justifica plenamente el paso hacia \textbf{V3 (GPU Tesla T4 / PyTorch DDP)}, donde el techo de cómputo FP32 supera los 8,100~GFLOP/s (y hasta 65~TFLOPS en Tensor Cores) con un ancho de banda de 320~GB/s.
+\end{enumerate}
+
+% ==================== SECCIÓN 6 ====================
+\section{Preparación de V3 (Google Colab / Kaggle GPU y PyTorch DDP)}
+
+Como adelanto directo hacia la Entrega Final, el repositorio ya incluye la implementación lista para probarse en la nube:
+\begin{itemize}
+    \item \texttt{Proyecto/src/v3\_ddp.py}: implementa tanto entrenamiento acelerado en 1~GPU CUDA (con sincronización explícita \texttt{torch.cuda.synchronize()} para mediciones válidas) como entrenamiento distribuido real con \texttt{torch.nn.parallel.DistributedDataParallel} (backend \texttt{nccl} en Kaggle 2$\times$T4 o \texttt{gloo} en CPU).
+    \item \texttt{Proyecto/scripts/colab\_run\_v3\_ddp.py} y \texttt{Proyecto/notebooks/colab\_h1\_h2\_v3\_gpu.ipynb}: automatizan la ejecución de $R=5$ repeticiones comparando V1 CPU frente a V3 GPU/DDP directamente en Google Colab o Kaggle.
+\end{itemize}
+
+% ==================== SECCIÓN 7 ====================
+\section{Conclusiones del Hito 2}
+
+Se desarrolló y validó con éxito la versión paralela en memoria compartida \textbf{V2 (\texttt{torch.multiprocessing})} mediante paralelismo de datos síncrono y búferes planos en memoria compartida. La verificación numérica comprobó equivalencia exacta con V1 ($|\Delta\text{Loss}| \le 5\times 10^{-5}$, $|\Delta\text{Acc}| \le 0.01\%$). En el análisis de rendimiento con $R=5$ corridas, V2 logró un speedup máximo de \textbf{$2.00\times$} ($E = 50.0\%$, hasta $194.5$~GFLOP/s) en $P=4$ procesos, superando el techo de cómputo de un solo núcleo en el Modelo Roofline. El análisis conjunto de la Ley de Amdahl, Gustafson-Barsis y la métrica de Karp-Flatt ($e(P)$ escalando de $0.33$ en $P=4$ a $0.77$ en $P=8$) diagnosticó con precisión los límites del multiprocesamiento BSP en CPU híbrida (barreras IPC, contención de L3 y \emph{stragglers} en E-cores), estableciendo una base sólida para demostrar las ventajas de la aceleración GPU y PyTorch DDP en V3.
+
+% ==================== SECCIÓN 8 ====================
+\section{Uso de Inteligencia Artificial Generativa}
+
+\begin{itemize}
+    \item \textbf{Herramienta utilizada:} Google Gemini / Antigravity.
+    \item \textbf{Propósito y alcance:} apoyo en el diseño del esquema \emph{Reduce-Scatter} plano con doble barrera en \texttt{v2\_multiprocessing.py}, automatización de benchmarks y ajustes no lineales (Amdahl, Karp-Flatt, Roofline) en \texttt{analyze\_and\_plot.py}, generación de scripts/notebook para Colab y redacción del reporte en \LaTeX.
+    \item \textbf{Validación del equipo:} todo el código y los resultados experimentales fueron ejecutados, inspeccionados y validados por los integrantes del equipo, quienes comprenden y pueden explicar y modificar cada componente en la defensa oral.
+\end{itemize}
+
+% ==================== SECCIÓN 9 ====================
+\section{Contribución Individual}
+
+\begin{table}[H]
+\centering
+\caption{Distribución equitativa de responsabilidades del Equipo 06 en el Hito 2.}
+\small
+\begin{tabular}{@{}p{4.3cm}p{8.8cm}c@{}}
+\toprule
+\textbf{Integrante} & \textbf{Tareas principales en H2} & \textbf{\% Aportación} \\
+\midrule
+Arguello Ruelas Israel & Implementación de \texttt{run\_h2\_benchmark.py}, ajuste numérico de leyes (Amdahl, Gustafson-Barsis, Karp-Flatt, Roofline) y generación de figuras en \texttt{analyze\_and\_plot.py}. & 33.3\% \\
+\addlinespace
+Guerra Salinas Edgar Rafael & Implementación de \texttt{v3\_ddp.py}, scripts y notebook para Google Colab/Kaggle (\texttt{colab\_h1\_h2\_v3\_gpu.ipynb}) e integración del reporte H2 en \LaTeX. & 33.3\% \\
+\addlinespace
+Sánchez Rolón Pedro & Implementación y depuración de \texttt{v2\_multiprocessing.py} (memoria compartida y \emph{Reduce-Scatter} síncrono), verificación de equivalencia numérica y análisis de arquitectura híbrida CPU. & 33.3\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}

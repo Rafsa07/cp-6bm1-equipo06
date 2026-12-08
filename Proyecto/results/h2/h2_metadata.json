@@ -1,0 +1,33 @@
+{
+  "hardware": {
+    "os": "Windows 10",
+    "cpu_model": "12th Gen Intel(R) Core(TM) i7-12700H",
+    "logical_cores": 20,
+    "python_version": "3.11.9",
+    "torch_version": "2.15.0+cpu",
+    "numpy_version": "2.4.6",
+    "cuda_available": false,
+    "cuda_device_count": 0,
+    "cuda_device_name": "N/A"
+  },
+  "config": {
+    "reps": 5,
+    "epochs": 5,
+    "batch_size": 512,
+    "lr": 0.01,
+    "seed": 42,
+    "workers": [
+      1,
+      2,
+      4,
+      6,
+      8
+    ],
+    "archs": [
+      "small",
+      "medium",
+      "large"
+    ],
+    "out_dir": "C:\\Users\\Edgar\\Documents\\UNI\\VI Semestre\\COM P\\cp-6bm1-equipo06\\Proyecto\\results\\h2"
+  }
+}
