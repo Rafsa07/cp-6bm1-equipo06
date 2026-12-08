@@ -1,0 +1,405 @@
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds}
+
+\definecolor{ipnguinda}{HTML}{6C1D45}
+\definecolor{escomazul}{HTML}{005A8D}
+\definecolor{codebg}{HTML}{F6F8FA}
+\definecolor{codegray}{HTML}{555555}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=escomazul,
+    urlcolor=escomazul,
+    citecolor=ipnguinda
+}
+
+\lstset{
+    basicstyle=\ttfamily\footnotesize,
+    backgroundcolor=\color{codebg},
+    frame=single,
+    rulecolor=\color{black!15},
+    breaklines=true,
+    columns=flexible,
+    keepspaces=true,
+    keywordstyle=\color{escomazul}\bfseries,
+    commentstyle=\color{codegray}\itshape,
+    stringstyle=\color{ipnguinda}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\textcolor{codegray}{Cómputo Paralelo · 6BM1 · Semestre 27/1}}
+\rhead{\small\textcolor{codegray}{Proyecto Integrador — Hito 1 (Avance 1)}}
+\cfoot{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\begin{document}
+
+% ==================== PORTADA ====================
+\begin{titlepage}
+    \centering
+    \vspace*{0.4cm}
+    {\Large\bfseries\textcolor{ipnguinda}{INSTITUTO POLITÉCNICO NACIONAL}}\\[0.2cm]
+    {\large\bfseries\textcolor{escomazul}{ESCUELA SUPERIOR DE CÓMPUTO (ESCOM)}}\\[0.35cm]
+    \rule{\textwidth}{1.5pt}\\[0.08cm]
+    \textcolor{ipnguinda}{\rule{\textwidth}{2.5pt}}\\[1.1cm]
+
+    {\large Ingeniería en Inteligencia Artificial}\\
+    {\normalsize Academia: Sistemas Distribuidos}\\[0.8cm]
+
+    {\large\bfseries Unidad de Aprendizaje: Cómputo Paralelo}\\
+    {\normalsize Grupo: 6BM1 \quad $\cdot$ \quad Plan 2020 \quad $\cdot$ \quad Semestre 27/1}\\[1.2cm]
+
+    \begin{minipage}{0.92\textwidth}
+        \centering
+        {\Large\bfseries\textcolor{escomazul}{PROYECTO INTEGRADOR — HITO 1 (AVANCE 1)}}\\[0.35cm]
+        {\large\bfseries Tema 2: Entrenamiento de una Red Neuronal Simple (MLP) con Paralelismo de Datos}\\[0.25cm]
+        {\normalsize Línea base secuencial (V1), diseño paralelo mediante el Método de Foster y perfilado detallado de rendimiento}
+    \end{minipage}\\[1.4cm]
+
+    {\normalsize\bfseries Integrantes del Equipo 06:}\\[0.35cm]
+    \begin{tabular}{ll}
+        Arguello Ruelas Israel & 2024630921 \\
+        Guerra Salinas Edgar Rafael & 2025630505 \\
+        Sánchez Rolón Pedro & 2024630719 \\
+    \end{tabular}\\[1.4cm]
+
+    {\normalsize\bfseries Profesor:} Rodrigo Ojeda Santillán\\[0.4cm]
+    {\normalsize\bfseries Repositorio:} \texttt{cp-6bm1-equipo06} (carpeta \texttt{Proyecto/})\\[0.4cm]
+    {\normalsize\bfseries Fecha de entrega:} 29 de octubre de 2026
+    \vfill
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ==================== SECCIÓN 1 ====================
+\section{Introducción y Definición del Problema}
+
+El entrenamiento de redes neuronales profundas mediante descenso de gradiente estocástico por mini-lotes (\emph{Mini-Batch SGD}) constituye una de las cargas de trabajo computacionales más representativas de la inteligencia artificial moderna. Aunque un Perceptrón Multicapa (\emph{Multilayer Perceptron}, MLP) posee una topología conceptualmente sencilla compuesta por proyecciones lineales densas y activaciones no lineales, el costo de evaluar millones de operaciones de punto flotante (FLOPs) sobre decenas de miles de muestras a lo largo de múltiples épocas convierte al entrenamiento secuencial en CPU en un proceso limitado tanto por capacidad de cómputo como por la canalización (\emph{pipeline}) de ingestión de datos.
+
+En este proyecto (Tema~2 de la convocatoria) se aborda la aceleración del entrenamiento de un MLP para la clasificación supervisada de imágenes sobre el conjunto de datos \textbf{Fashion-MNIST}, aplicando el patrón de \textbf{Paralelismo de Datos} (\emph{Data Parallelism}) a través de tres implementaciones incrementales:
+\begin{itemize}
+    \item \textbf{V1 — Secuencial (CPU monohilo):} línea base exacta, determinista y perfilada, con paralelismo implícito de BLAS/OpenMP estrictamente deshabilitado (\texttt{1 hilo}).
+    \item \textbf{V2 — Memoria compartida (CPU \texttt{torch.multiprocessing}):} paralelismo de datos síncrono con búferes planos en memoria compartida y reducción paralela de gradientes (entregable de Hito~2).
+    \item \textbf{V3 — Aceleración GPU / Distribuida (PyTorch DDP):} entrenamiento en GPU CUDA y \texttt{DistributedDataParallel} con comunicación colectiva NCCL/Gloo en Google Colab o Kaggle (entrega final).
+\end{itemize}
+
+El objetivo específico de este \textbf{Hito 1 (H1)} es entregar la implementación secuencial V1 completamente funcional y reproducible, formalizar el diseño paralelo mediante la metodología de \textbf{Foster (PCAM)} y realizar un \textbf{perfilado exhaustivo} de la línea base para identificar con evidencia cuantitativa en qué fases y operadores se consume el tiempo de ejecución.
+
+\subsection{Conjunto de datos y arquitectura MLP}
+
+Se utiliza \textbf{Fashion-MNIST}, integrado por $N = 60{,}000$ imágenes de entrenamiento y $10{,}000$ imágenes de prueba en escala de grises de $28 \times 28$ píxeles ($d_{\text{in}} = 784$) distribuidas equitativamente en $C = 10$ categorías de prendas de vestir. Las intensidades de píxel $u \in [0, 255]$ se normalizan al rango $[-1, 1]$ mediante $x = (u/255 - 0.5)/0.5$.
+
+Para estudiar el impacto de la granularidad y el tamaño del problema (requisito técnico del proyecto), el modelo MLP se implementó de forma parametrizable con activación ReLU entre capas ocultas y entropía cruzada (\texttt{CrossEntropyLoss}) optimizada con SGD ($\eta = 0.01$). La Tabla~\ref{tab:arquitecturas} resume las tres configuraciones evaluadas junto con su conteo exacto de parámetros y costo analítico de operaciones de punto flotante (FLOPs) por muestra y por época.
+
+\begin{table}[H]
+\centering
+\caption{Configuraciones de arquitectura MLP evaluadas para variar el tamaño del problema ($N = 60{,}000$).}
+\label{tab:arquitecturas}
+\small
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+\textbf{Variante} & \textbf{Topología (capas)} & \textbf{Parámetros} & \textbf{MFLOPs / muestra} & \textbf{GFLOPs / época} \\
+\midrule
+\texttt{small} (base) & $784 \to 256 \to 128 \to 10$ & 235,146 & 1.008 & 60.45 \\
+\texttt{medium} & $784 \to 512 \to 256 \to 10$ & 535,818 & 2.408 & 144.49 \\
+\texttt{large} & $784 \to 1024 \to 512 \to 256 \to 10$ & 1,462,538 & 7.161 & 429.63 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Para una capa lineal $Y = X W^\top + b$ con dimensiones $d_{\text{in}} \to d_{\text{out}}$, cada muestra requiere $2 d_{\text{in}} d_{\text{out}} + d_{\text{out}}$ FLOPs en el paso \emph{forward}, $2 d_{\text{in}} d_{\text{out}}$ FLOPs para el gradiente de pesos $\nabla_W \mathcal{L}$ en el paso \emph{backward}, y $2 d_{\text{in}} d_{\text{out}}$ FLOPs adicionales para propagar $\nabla_X \mathcal{L}$ hacia la capa anterior (excepto en la primera capa, donde no se actualiza la entrada $X$).
+
+% ==================== SECCIÓN 2 ====================
+\section{Diseño Paralelo con el Método de Foster (PCAM)}
+
+Para diseñar una paralelización sistemática y evitar cuellos de botella prematuros, se aplicaron las cuatro etapas del método de Foster: \textbf{Particionamiento}, \textbf{Comunicación}, \textbf{Aglomeración} y \textbf{Mapeo}.
+
+\subsection{Particionamiento (Partitioning)}
+
+En un ciclo de entrenamiento por mini-lotes de tamaño global $B$, existen dos estrategias clásicas de descomposición:
+\begin{enumerate}
+    \item \textbf{Descomposición funcional (paralelismo de modelo):} dividir las capas o neuronas entre procesos. Introduce dependencias secuenciales estrictas entre capas adyacentes y requiere comunicar activaciones en \emph{forward} y gradientes de activación en \emph{backward} en cada capa.
+    \item \textbf{Descomposición de dominio (paralelismo de datos):} particionar el conjunto de muestras de cada mini-lote global $\mathcal{B}_t$ ($|\mathcal{B}_t| = B$) en $P$ sub-lotes disjuntos $\mathcal{B}_{t,0}, \dots, \mathcal{B}_{t,P-1}$ de tamaño $b_r \approx B/P$. Cada tarea mantiene una réplica de los parámetros $\theta^{(t)}$ y evalúa de forma completamente independiente el \emph{forward} y el \emph{backward} sobre sus muestras asignadas.
+\end{enumerate}
+
+Dado que el gradiente de la pérdida empírica sobre el mini-lote global es aditivo respecto a las muestras:
+\begin{equation}
+    \nabla_{\theta} \mathcal{L}(\mathcal{B}_t; \theta^{(t)}) = \frac{1}{B} \sum_{i \in \mathcal{B}_t} \nabla_{\theta} \ell(x_i, y_i; \theta^{(t)}) = \sum_{r=0}^{P-1} \left( \frac{1}{B} \sum_{i \in \mathcal{B}_{t,r}} \nabla_{\theta} \ell(x_i, y_i; \theta^{(t)}) \right),
+    \label{eq:grad_aditivo}
+\end{equation}
+se selecciona la \textbf{descomposición de dominio por muestras} (paralelismo de datos), pues ofrece un grado de concurrencia masivo (hasta $B$ tareas finas por paso) sin dependencias de datos durante la propagación hacia adelante y hacia atrás.
+
+\subsection{Comunicación (Communication)}
+
+Las tareas operan de manera independiente durante \emph{forward} y \emph{backward}, pero al concluir el cálculo de gradientes locales necesitan combinarlos para preservar exactamente la semántica de SGD síncrono. Esto define un patrón de comunicación \textbf{colectiva global (\emph{All-Reduce})} bajo el modelo \emph{Bulk Synchronous Parallel} (BSP):
+\begin{itemize}
+    \item \textbf{Dato comunicado:} vector de gradientes locales $g_r \in \mathbb{R}^{N_{\text{params}}}$ (en precisión simple \texttt{float32}, volumen $V = 4 \cdot N_{\text{params}}$ bytes por proceso: $0.94$~MB en \texttt{small}, $2.14$~MB en \texttt{medium} y $5.85$~MB en \texttt{large}).
+    \item \textbf{Sincronización en V2 (memoria compartida):} cada proceso $r$ escribe su vector $g_r$ en una fila exclusiva de un tensor compartido \texttt{shared\_grads[r]} (sin bloqueos ni \emph{false sharing}), espera en una \textbf{Barrera~1}, ejecuta una reducción paralela por bloques (\emph{Reduce-Scatter} en RAM) sobre un subrango disjunto de parámetros hacia \texttt{shared\_reduced}, y espera en una \textbf{Barrera~2} antes de aplicar \texttt{optimizer.step()}.
+    \item \textbf{Sincronización en V3 (PyTorch DDP):} el patrón \emph{All-Reduce} se delega a bibliotecas colectivas optimizadas (NCCL sobre GPU o Gloo sobre CPU), solapando la comunicación de las capas finales con el \emph{backward} de las capas iniciales (\emph{backward-communication overlap}).
+\end{itemize}
+
+\subsection{Aglomeración (Agglomeration)}
+
+Una granularidad de una sola muestra por tarea produciría un costo de sincronización prohibitivo ($60{,}000$ barreras por época). Se aplican tres decisiones clave de aglomeración:
+\begin{enumerate}
+    \item \textbf{Agrupamiento en sub-lotes locales ($b_r = B/P$):} amortiza el costo de sincronización sobre $B$ muestras por paso y mejora la intensidad aritmética de las multiplicaciones matriciales GEMM (\texttt{aten::addmm} / \texttt{aten::mm}), aprovechando las instrucciones vectoriales AVX2/FMA y la jerarquía de caché L1/L2/L3. Por ejemplo, incrementar $B$ de 256 a 512 reduce a la mitad el número de barreras por época (de 235 a 118).
+    \item \textbf{Empaquetamiento plano de gradientes (\emph{Gradient Bucketing}):} en lugar de sincronizar cada tensor de peso y sesgo por separado (6 a 8 operaciones colectivas por mini-lote), todos los gradientes se concatenan en un único búfer contiguo 1D, reduciendo las latencias de barrera a exactamente 2 barreras por mini-lote.
+    \item \textbf{Precarga contigua del dataset en memoria compartida:} como demuestra el perfilado de la Sección~\ref{sec:perfilado}, la lectura/conversión PIL muestra-a-muestra consume 85\% del tiempo secuencial. Precargar los tensores normalizados en RAM ($\approx 188$~MB) y compartirlos con \texttt{share\_memory\_()} elimina por completo las copias redundantes y el cuello de botella de E/S en Python.
+\end{enumerate}
+
+\subsection{Mapeo (Mapping)}
+
+\begin{itemize}
+    \item \textbf{En V2 (CPU multicore):} se mapea exactamente \textbf{1 proceso trabajador por núcleo físico} fijando \texttt{torch.set\_num\_threads(1)} y \texttt{OMP\_NUM\_THREADS=1} dentro de cada proceso, evitando la sobre-suscripción de hilos (\emph{thread oversubscription}) que destruye la localidad de caché. Asimismo, la arquitectura híbrida del procesador de pruebas (Intel Core i7-12700H con 6 P-cores y 8 E-cores) anticipa un efecto de rezagados (\emph{stragglers}) en las barreras BSP cuando $P > 6$.
+    \item \textbf{En V3 (Colab/Kaggle GPU):} se mapea 1 proceso DDP por acelerador GPU (\texttt{cuda:rank}) mediante \texttt{DistributedSampler}, o ejecución acelerada CUDA sobre Tesla T4 cuando solo se dispone de una GPU.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.7cm and 0.9cm,
+    box/.style={rectangle, draw=escomazul, fill=escomazul!8, rounded corners=3pt, minimum height=0.85cm, align=center, font=\footnotesize\bfseries, inner sep=5pt},
+    proc/.style={rectangle, draw=ipnguinda, fill=ipnguinda!8, rounded corners=3pt, minimum height=0.8cm, minimum width=2.2cm, align=center, font=\scriptsize, inner sep=4pt},
+    sync/.style={rectangle, draw=black!70, fill=orange!15, rounded corners=3pt, minimum height=0.75cm, minimum width=10.6cm, align=center, font=\footnotesize\bfseries},
+    arr/.style={-{Stealth[length=2.2mm]}, thick, color=black!75}
+]
+    \node[box, minimum width=10.6cm] (data) {Dataset Fashion-MNIST en Memoria Compartida ($N=60{,}000$) $\longrightarrow$ Mini-lote Global $\mathcal{B}_t$ ($B$ muestras)};
+
+    \node[proc, below=0.75cm of data, xshift=-3.9cm] (w0) {\textbf{Proceso 0} (1 hilo)\\Sub-lote $\mathcal{B}_{t,0}$ ($B/P$)\\Fwd + Bwd $\to g_0$};
+    \node[proc, right=0.6cm of w0] (w1) {\textbf{Proceso 1} (1 hilo)\\Sub-lote $\mathcal{B}_{t,1}$ ($B/P$)\\Fwd + Bwd $\to g_1$};
+    \node[proc, right=0.6cm of w1] (wdots) {$\cdots$\\Particiones\\disjuntas};
+    \node[proc, right=0.6cm of wdots] (wp) {\textbf{Proceso $P{-}1$} (1 hilo)\\Sub-lote $\mathcal{B}_{t,P-1}$ ($B/P$)\\Fwd + Bwd $\to g_{P-1}$};
+
+    \node[sync, below=0.8cm of w0.south east, xshift=2.6cm] (allreduce) {Comunicación Colectiva Síncrona (BSP): Barrera 1 $\to$ Reduce-Scatter $\sum_r g_r$ $\to$ Barrera 2};
+
+    \node[box, below=0.7cm of allreduce, minimum width=10.6cm, draw=green!50!black, fill=green!8] (sgd) {Actualización Síncrona SGD: $\theta^{(t+1)} = \theta^{(t)} - \eta \, g_{\text{global}}$ (Pesos idénticos a V1 en todos los procesos)};
+
+    \draw[arr] (data.south -| w0) -- (w0.north);
+    \draw[arr] (data.south -| w1) -- (w1.north);
+    \draw[arr] (data.south -| wp) -- (wp.north);
+    \draw[arr] (w0.south) -- (allreduce.north -| w0);
+    \draw[arr] (w1.south) -- (allreduce.north -| w1);
+    \draw[arr] (wp.south) -- (allreduce.north -| wp);
+    \draw[arr] (allreduce.south) -- (sgd.north);
+\end{tikzpicture}%
+}
+\caption{Esquema arquitectónico del diseño paralelo con el Método de Foster (PCAM) para el entrenamiento del MLP.}
+\label{fig:foster_pcam}
+\end{figure}
+
+% ==================== SECCIÓN 3 ====================
+\section{Implementación de V1 y Entorno Experimental}
+
+\subsection{Implementación de la línea base secuencial (V1)}
+
+La implementación V1 reside en \texttt{Proyecto/src/v1\_sequential.py} apoyada en el módulo compartido \texttt{Proyecto/src/common.py}. Sus garantías de diseño son:
+\begin{itemize}
+    \item \textbf{Aislamiento estricto monohilo:} antes de importar o invocar operaciones de cómputo en PyTorch, se fijan las variables \texttt{OMP\_NUM\_THREADS=1}, \texttt{MKL\_NUM\_THREADS=1}, \texttt{OPENBLAS\_NUM\_THREADS=1}, así como \texttt{torch.set\_num\_threads(1)} y \texttt{set\_num\_interop\_threads(1)}. Como validación empírica, se mide el cociente $\text{CPU}/\text{Wall} = \Delta t_{\text{process\_time}} / \Delta t_{\text{perf\_counter}}$, verificando que se mantenga en $\approx 0.99$ (ausencia de paralelismo oculto en bibliotecas BLAS/oneDNN).
+    \item \textbf{Reproducibilidad determinista:} se fijan semillas fijas (\texttt{seed=42}) y un generador explícito por época (\texttt{get\_epoch\_permutation}) que asegura exactamente el mismo orden de mini-lotes entre V1 y V2.
+    \item \textbf{Instrumentación por fases:} cada iteración mide de manera acumulativa con \texttt{time.perf\_counter()} cuatro fases disjuntas: carga/indexación de datos, paso \emph{forward} + pérdida, retropropagación (\emph{backward}) y paso del optimizador SGD.
+    \item \textbf{Dos modos de ingestión de datos:} modo \texttt{dataloader} (implementación canónica de \texttt{FashionMNIST} + \texttt{DataLoader} con transformaciones PIL bajo demanda) y modo \texttt{preloaded} (tensores normalizados contiguos en RAM), permitiendo contrastar el impacto del perfilado.
+\end{itemize}
+
+\subsection{Ficha técnica del hardware y software de pruebas}
+
+Todas las mediciones de H1 se ejecutaron en la estación de trabajo principal del equipo bajo condiciones controladas (conectada a corriente eléctrica, sin procesos pesados en segundo plano). La Tabla~\ref{tab:hardware} detalla el entorno utilizado.
+
+\begin{table}[H]
+\centering
+\caption{Especificaciones de hardware y software utilizadas en la evaluación de H1.}
+\label{tab:hardware}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Componente} & \textbf{Especificación} \\
+\midrule
+Procesador (CPU) & 12th Gen Intel(R) Core(TM) i7-12700H (14 núcleos: 6 P-cores + 8 E-cores / 20 hilos) \\
+Frecuencia base / turbo & 2.30 GHz base / 4.70 GHz máx. turbo (P-cores) \\
+Caché L1d / L2 / L3 & 48 KB (P-core) / 1.25 MB (P-core) / 24 MB L3 compartida \\
+Extensiones vectoriales & AVX, AVX2, FMA3, SSE4.2 (hasta 32 FLOPs/ciclo/P-core en \texttt{float32}) \\
+Memoria RAM & 16 GB DDR4/DDR5 Dual-Channel \\
+Sistema Operativo & Windows 10 (64 bits) \\
+Entorno Python & Python 3.11.9 (entorno virtual aislado \texttt{.venv}) \\
+Bibliotecas & PyTorch 2.15.0+cpu, Torchvision 0.29.2+cpu, NumPy 2.4.6, Pandas 3.1.1, Matplotlib 3.11.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Metodología de medición}
+
+Siguiendo los requisitos técnicos de la convocatoria y el protocolo de la Práctica~1:
+\begin{itemize}
+    \item \textbf{Reloj monotónico:} se emplea \texttt{time.perf\_counter()} para tiempos de pared y \texttt{time.process\_time()} para auditar el tiempo de CPU.
+    \item \textbf{Calentamiento (\emph{warm-up}):} antes de cada configuración se ejecuta una corrida de calentamiento ($r=0$, 1 época) descartada para estabilizar páginas de memoria y cachés de instrucciones/BLAS.
+    \item \textbf{Repeticiones estadísticas:} cada configuración se repite $R = 5$ veces completas (5 épocas cada una), reportando media ($\mu$), desviación estándar muestral ($\sigma$) y coeficiente de variación ($\text{CV} = \sigma / \mu \times 100\%$).
+    \item \textbf{Aislamiento y verificación:} la carga inicial de archivos IDX y la evaluación sobre los $10{,}000$ ejemplos de prueba quedan fuera del cronómetro de entrenamiento. Se registra la exactitud en prueba (\emph{Test Accuracy}) y un \emph{checksum} determinista de pesos.
+\end{itemize}
+
+% ==================== SECCIÓN 4 ====================
+\section{Resultados del Perfilado de la Línea Base (V1)}
+\label{sec:perfilado}
+
+\subsection{Rendimiento global y comparación de ingestión de datos}
+
+La Tabla~\ref{tab:h1_resumen} concentra las métricas obtenidas tras ejecutar el script automatizado \texttt{run\_h1\_profiling.py} (en \texttt{Proyecto/scripts/}) con $R=5$ repeticiones, $B=256$ y 5 épocas de entrenamiento.
+
+\begin{table}[H]
+\centering
+\caption{Resultados experimentales de V1 secuencial (1 hilo CPU, $B=256$, 5 épocas, $R=5$ corridas).}
+\label{tab:h1_resumen}
+\footnotesize
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+\textbf{Arq.} & \textbf{Modo datos} & \textbf{Tiempo total [s]} & \textbf{Época [s]} & \textbf{CV} & \textbf{CPU/Wall} & \textbf{GFLOP/s} & \textbf{Test Acc} \\
+ &  & ($\mu \pm \sigma$) & ($\mu \pm \sigma$) & (\%) &  & ($\mu \pm \sigma$) & (\%) \\
+\midrule
+\texttt{small} & \texttt{dataloader} & $24.62 \pm 0.10$ & $4.925 \pm 0.019$ & 0.39 & 0.990 & $12.27 \pm 0.05$ & 78.67 \\
+\texttt{small} & \texttt{preloaded} & $3.58 \pm 0.01$ & $0.715 \pm 0.002$ & 0.31 & 0.989 & $84.50 \pm 0.26$ & 78.25 \\
+\texttt{medium} & \texttt{preloaded} & $7.73 \pm 0.09$ & $1.546 \pm 0.018$ & 1.16 & 0.995 & $93.48 \pm 1.07$ & 78.58 \\
+\texttt{large} & \texttt{preloaded} & $21.50 \pm 0.13$ & $4.300 \pm 0.027$ & 0.62 & 0.994 & $99.91 \pm 0.62$ & 76.84 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Los resultados confirman tres hallazgos fundamentales:
+\begin{enumerate}
+    \item \textbf{Estabilidad y rigor de la línea base:} el coeficiente de variación se mantuvo por debajo de $1.2\%$ en todas las pruebas (entre $0.31\%$ y $1.16\%$) y el cociente $\text{CPU}/\text{Wall} \in [0.989, 0.995]$ certifica ejecución genuinamente monohilo.
+    \item \textbf{Cuello de botella crítico en \texttt{DataLoader} (PIL):} en la versión inicial con \texttt{DataLoader}, entrenar 5 épocas del modelo \texttt{small} tarda $24.62$~s logrando apenas $12.27$~GFLOP/s. Al eliminar la conversión repetitiva \texttt{uint8 $\to$ PIL $\to$ Tensor} mediante precarga normalizada en RAM (\texttt{preloaded}), el tiempo cae a $3.58$~s (\textbf{aceleración secuencial de $6.88\times$}) y el rendimiento sostenido escala a $84.50$~GFLOP/s en un único núcleo.
+    \item \textbf{Aprovechamiento de vectorización conforme crece el modelo:} al pasar de \texttt{small} a \texttt{large} (de 235k a 1.46M parámetros), las matrices GEMM se vuelven más grandes, mejorando la reutilización de caché y elevando el rendimiento de un solo núcleo hasta \textbf{99.91~GFLOP/s} ($\approx 78\%$ del pico teórico sostenido de 1 P-core a 4.0~GHz con AVX2/FMA en \texttt{float32}).
+\end{enumerate}
+
+\subsection{Desglose del tiempo por fases}
+
+La Tabla~\ref{tab:h1_fases} y la Figura~\ref{fig:h1_profiling} muestran exactamente dónde se invierte el tiempo de ejecución en cada configuración.
+
+\begin{table}[H]
+\centering
+\caption{Desglose porcentual del tiempo de pared por fase de entrenamiento en V1 (promedio de $R=5$ corridas).}
+\label{tab:h1_fases}
+\small
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+\textbf{Arq.} & \textbf{Modo datos} & \textbf{Datos (\%)} & \textbf{Forward (\%)} & \textbf{Backward (\%)} & \textbf{SGD (\%)} & \textbf{Fwd+Bwd (\%)} \\
+\midrule
+\texttt{small} & \texttt{dataloader} & \textbf{85.05} & 6.64 & 7.45 & 0.83 & 14.09 \\
+\texttt{small} & \texttt{preloaded} & 7.28 & 40.95 & 47.30 & 4.28 & \textbf{88.25} \\
+\texttt{medium} & \texttt{preloaded} & 3.65 & 41.10 & 50.88 & 4.25 & \textbf{91.98} \\
+\texttt{large} & \texttt{preloaded} & 1.44 & 38.89 & 55.72 & 3.89 & \textbf{94.61} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\textwidth]{../results/h1/fig_h1_profiling.png}
+    \caption{Perfilado de V1 (1 hilo CPU): distribución porcentual por fases (izquierda) y tiempo total para 5 épocas con $\mu \pm \sigma$ (derecha).}
+    \label{fig:h1_profiling}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{../results/h1/fig_h1_problem_size.png}
+    \caption{Escalamiento de V1 secuencial al variar el tamaño del MLP (modo \texttt{preloaded}): tiempo por época (izquierda) y rendimiento sostenido en GFLOP/s (derecha).}
+    \label{fig:h1_size}
+\end{figure}
+
+\subsection{Perfilado profundo de operadores (\texttt{torch.profiler} y \texttt{cProfile})}
+
+Para corroborar el origen a nivel de operador de los tiempos medidos, se instrumentó una ventana representativa de 15 mini-lotes con \texttt{torch.profiler} (\texttt{schedule(wait=2, warmup=2, active=15)}) y un perfilado de funciones Python con \texttt{cProfile}. La Tabla~\ref{tab:h1_ops} resume los operadores dominantes.
+
+\begin{table}[H]
+\centering
+\caption{Operadores dominantes reportados por \texttt{torch.profiler} (CPU, ventana de 15 mini-lotes).}
+\label{tab:h1_ops}
+\footnotesize
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+\textbf{Configuración} & \textbf{Operador / Función} & \textbf{Self CPU (\%)} & \textbf{CPU Total (\%)} & \textbf{Llamadas} \\
+\midrule
+\multirow{3}{*}{\texttt{small (dataloader)}}
+ & \texttt{DataLoaderIter.\_next\_data} & \textbf{63.17} & \textbf{94.09} & 15 \\
+ & \texttt{aten::\_to\_copy} / \texttt{aten::to} & 6.54 & 16.10 & 38,430 \\
+ & \texttt{aten::mm} + \texttt{aten::addmm} (GEMM) & 3.72 & 3.79 & 120 \\
+\midrule
+\multirow{4}{*}{\texttt{small (preloaded)}}
+ & \texttt{aten::mm} (GEMM backward) & \textbf{33.16} & 33.19 & 75 \\
+ & \texttt{aten::addmm} (GEMM forward) & \textbf{29.71} & 30.52 & 45 \\
+ & \texttt{aten::index} (slicing de lote) & 6.24 & 6.42 & 30 \\
+ & \texttt{SGD.step} + \texttt{aten::add\_} & 4.48 & 6.26 & 105 \\
+\midrule
+\multirow{4}{*}{\texttt{large (preloaded)}}
+ & \texttt{aten::mm} (GEMM backward) & \textbf{49.40} & 49.41 & 105 \\
+ & \texttt{aten::addmm} (GEMM forward) & \textbf{34.87} & 35.57 & 60 \\
+ & \texttt{SGD.step} + \texttt{aten::add\_} & 3.77 & 6.56 & 135 \\
+ & \texttt{aten::index} (slicing de lote) & 1.29 & 1.34 & 30 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+El perfilado con \texttt{cProfile} confirmó que en modo \texttt{dataloader} se disparan \textbf{60,000 llamadas por época} a \texttt{FashionMNIST.\_\_getitem\_\_} y \texttt{transforms.functional.to\_tensor}, generando más de 30 millones de llamadas Python por época. En contraste, al utilizar tensores precargados en RAM, el número de llamadas Python cae en dos órdenes de magnitud ($\sim 358\text{k}$) y en el modelo \texttt{large} el \textbf{84.27\%} del tiempo \emph{Self CPU} (y \textbf{94.61\%} del tiempo de pared sin instrumentación) se concentra en multiplicaciones de matrices densas (\texttt{aten::mm} y \texttt{aten::addmm}).
+
+\subsection{Implicaciones para la paralelización (H2 y V3)}
+
+El análisis del perfilado guía directamente el diseño de H2 (V2 \texttt{multiprocessing}):
+\begin{itemize}
+    \item \textbf{Fracción paralelizable teórica:} en modo \texttt{preloaded}, las fases de \emph{forward}, \emph{backward} y \emph{slicing} son enteramente paralelizables entre muestras ($f_p \approx 0.94\text{--}0.96$), mientras que la actualización de parámetros y el sincronismo de gradientes constituyen la porción serial/de comunicación.
+    \item \textbf{Sensibilidad a la granularidad:} en \texttt{small} una época dura apenas $0.715$~s ($\sim 3.0$~ms/lote con $B=256$), por lo que sincronizar procesos 235 veces por época introducirá un overhead apreciable. Escalar el tamaño del lote a $B=512$ y evaluar arquitecturas \texttt{medium} y \texttt{large} permitirá observar claramente el contraste entre cómputo y comunicación mediante la métrica de Karp-Flatt en H2.
+\end{itemize}
+
+% ==================== SECCIÓN 5 ====================
+\section{Conclusiones del Hito 1}
+
+Se implementó y validó la línea base secuencial \textbf{V1} del entrenamiento de un MLP sobre Fashion-MNIST, asegurando ejecución estrictamente monohilo ($\text{CPU}/\text{Wall} \approx 0.99$), baja dispersión estadística ($\text{CV} \le 1.16\%$ en $R=5$ corridas) y reproducibilidad determinista. El perfilado reveló que el uso ingenuo de \texttt{DataLoader} con transformaciones PIL consumía el \textbf{85.05\%} del tiempo total; su reemplazo por precarga normalizada en RAM redujo el tiempo en $6.88\times$ y concentró hasta el \textbf{94.61\%} del tiempo en álgebra lineal densa (\texttt{aten::mm} y \texttt{aten::addmm}). Finalmente, el diseño formal mediante el método de Foster (PCAM) estableció la arquitectura de paralelismo de datos síncrono en memoria compartida que se implementará y evaluará en el Hito~2.
+
+% ==================== SECCIÓN 6 ====================
+\section{Uso de Inteligencia Artificial Generativa}
+
+En cumplimiento con las normas del curso, se declara el uso de herramientas de IA generativa en este avance:
+\begin{itemize}
+    \item \textbf{Herramienta utilizada:} Google Gemini / Antigravity.
+    \item \textbf{Propósito y alcance:} apoyo en la estructuración modular del código de instrumentación (\texttt{common.py}, \texttt{v1\_sequential.py}, \texttt{run\_h1\_profiling.py}), configuración del \texttt{schedule} de \texttt{torch.profiler}, generación de diagramas TikZ y edición técnica del documento en \LaTeX.
+    \item \textbf{Validación del equipo:} todo el código fue ejecutado, inspeccionado y verificado por los integrantes del equipo, comprobando los tiempos medidos, los perfiles de operadores y la convergencia del modelo.
+\end{itemize}
+
+% ==================== SECCIÓN 7 ====================
+\section{Contribución Individual}
+
+\begin{table}[H]
+\centering
+\caption{Distribución equitativa de responsabilidades del Equipo 06 en el Hito 1.}
+\small
+\begin{tabular}{@{}p{4.3cm}p{8.8cm}c@{}}
+\toprule
+\textbf{Integrante} & \textbf{Tareas principales en H1} & \textbf{\% Aportación} \\
+\midrule
+Arguello Ruelas Israel & Implementación de automatización de benchmarks (\texttt{run\_h1\_profiling.py}), análisis estadístico y generación de gráficas (\texttt{analyze\_and\_plot.py}). & 33.3\% \\
+\addlinespace
+Guerra Salinas Edgar Rafael & Arquitectura modular del proyecto (\texttt{common.py}), diseño formal con Método de Foster, preparación de entorno Colab/Kaggle e integración del reporte \LaTeX. & 33.3\% \\
+\addlinespace
+Sánchez Rolón Pedro & Implementación y depuración de \texttt{v1\_sequential.py}, aislamiento estricto monohilo (BLAS/OpenMP), perfilado profundo (\texttt{cProfile}/\texttt{torch.profiler}) y cálculo de FLOPs. & 33.3\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}
